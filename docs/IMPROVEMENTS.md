@@ -594,7 +594,7 @@ Tham khảo web app của AWS DevOps Agent. Nguyên tắc: người dùng không
 - **Đồ thị kiểu Obsidian:** chấm tròn phẳng (thực thể xám, KU theo màu loại, ứng viên vòng rỗng), cạnh mảnh mờ, tên nằm dưới nút và hiện
   dần khi phóng to (thực thể từ 6 KU luôn hiện); rê chuột thì cạnh và nút nối liền đổi màu nhấn, phần còn lại mờ đi; kéo một nút thì mô
   phỏng lực chạy lại, các nút nối với nó đi theo rồi lắng xuống. Zoom ngữ nghĩa: vị trí giãn theo zoom, nút to theo căn bậc hai, chữ giữ
-  cỡ trên màn hình; tên đè tên khác thì ẩn. Bấm nút vẫn mở chi tiết nổi. Danh sách dưới đồ thị là dòng gọn mới nhất trước. Lăn chuột cuộn trang; Ctrl + lăn hay nút + để phóng to. Dàn lực mới: lực đẩy giảm theo 1/d², cạnh tới thực thể dài theo số KU nối
+  cỡ trên màn hình; tên đè tên khác thì ẩn. Bấm nút vẫn mở chi tiết nổi. Danh sách dưới đồ thị là dòng gọn mới nhất trước. Lăn chuột trên đồ thị để phóng to/thu nhỏ quanh con trỏ (trang không cuộn). Dàn lực mới: lực đẩy giảm theo 1/d², cạnh tới thực thể dài theo số KU nối
   vào, bước tách nút chồng nhau (đo trên 106 nút: 0 cặp chồng, đồ thị ~750 đơn vị thay vì ~3000 nên vừa khung không còn thu nút tí hon).
   Khung chưa tới 1080px thì chi tiết nổi ở góc phải đồ thị (có nút đóng), chỉ xuống dưới khi khung dưới 560px.
 - **Runbook dạng cây thư mục:** như GitHub, lọc theo tên file, nội dung hiện dạng định dạng (có nút xem thô); lịch sử publish và golden

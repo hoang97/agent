@@ -102,7 +102,7 @@ Tab con bản đầu: `Chờ duyệt (n)` · `Kho` · `Đồ thị` · `Runbook`
 
 - `ResizeObserver` trên `.kg-canvas`: W lấy theo độ rộng khung, H = clamp(0.65·W, 320, 640); chạy lại `fit()`, không chạy lại layout lực.
 - Đã làm thêm: kiểu graph view của Obsidian (chấm phẳng, cạnh mảnh, tên dưới nút hiện dần theo zoom, rê chuột làm nổi phần nối liền,
-  mô phỏng lực sống khi kéo nút — `forceSim`); cuộn chuột thường cuộn trang, Ctrl + cuộn mới phóng to; zoom ngữ nghĩa (vị trí theo k, nút
+  mô phỏng lực sống khi kéo nút — `forceSim`); lăn chuột trên đồ thị là zoom quanh con trỏ, không cuộn trang; zoom ngữ nghĩa (vị trí theo k, nút
   theo √(k/k₀), chữ cố định) và đặt tên tham lam không đè nhau. Đã thử và bỏ: nút và chữ cỡ cố định (chữ to, chồng nhau), nút vuông/tròn
   có viền và chữ phóng cùng zoom (thô khi phóng); chi tiết nằm cạnh đồ thị khi khung ≥ 1080px, nổi trên góc phải đồ thị khi
   560–1080px, xuống dưới khi hẹp hơn. Dàn lực 1/d², cạnh dài theo bậc thực thể, bước tách chồng lấn.

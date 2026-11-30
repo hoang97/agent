@@ -2430,7 +2430,7 @@ function graphCanvas({ nodes, links, W, H, sim, onKu, onEntity, selected, highli
     texts.set(n.id, svg("text", { class: "kg-label" + (n.entity ? " kg-ent-label" : ""), "text-anchor": "middle" }, n.label));
   }
   // Tên ở lớp riêng trên cùng để nút không vẽ đè lên chữ.
-  const el = svg("svg", { class: "kg-svg", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Đồ thị tri thức, Ctrl + cuộn để phóng to, kéo để di chuyển" },
+  const el = svg("svg", { class: "kg-svg", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Đồ thị tri thức, lăn chuột để phóng to, kéo để di chuyển" },
     svg("g", {}, ...linkEls.map((x) => x.el)), svg("g", {}, ...nodeEls.values()), svg("g", { class: "kg-labels" }, ...texts.values()));
 
   let baseK = 1, size = 1, hoverId = null, focusId = null, raf = 0;
@@ -2494,8 +2494,8 @@ function graphCanvas({ nodes, links, W, H, sim, onKu, onEntity, selected, highli
     view = { k, x: cx - (cx - view.x) * r, y: cy - (cy - view.y) * r };
     redraw();
   }
-  // Đồ thị cao gần bằng khung nên cuộn thường để cuộn trang; Ctrl/⌘ + cuộn (hay chụm hai ngón trên touchpad, trình duyệt gửi kèm ctrlKey) mới phóng to.
-  el.addEventListener("wheel", (ev) => { if (!ev.ctrlKey && !ev.metaKey) return; ev.preventDefault(); const p = toSvg(ev); zoomAt(Math.exp(-ev.deltaY * 0.0015), p.x, p.y); }, { passive: false });
+  // Con lăn trên đồ thị là zoom quanh con trỏ (như Obsidian), không cuộn trang; deltaMode 1 (Firefox, theo dòng) quy ra px.
+  el.addEventListener("wheel", (ev) => { ev.preventDefault(); const p = toSvg(ev), dy = ev.deltaY * (ev.deltaMode === 1 ? 16 : 1); zoomAt(Math.exp(-dy * 0.0015), p.x, p.y); }, { passive: false });
 
   // Mô phỏng sống: kéo nút thì hâm nóng lại (alpha ≥ 0,2 khi đang kéo), thả thì nguội dần tới khi đứng yên.
   let alpha = 0, simRaf = 0;
@@ -2591,7 +2591,7 @@ async function knowledgeGraphView(main) {
   let allEntities = [];
   const chips = h("div", { class: "tool-perms" });
   const graphBox = h("div", { class: "card kg-graph" });
-  const hint = () => h("div", { class: "small muted" }, "Chọn một nút để xem chi tiết. Ctrl + cuộn chuột để phóng to, kéo nền để di chuyển, kéo nút để sắp lại, nháy đúp nền để vừa khung.");
+  const hint = () => h("div", { class: "small muted" }, "Chọn một nút để xem chi tiết. Lăn chuột để phóng to/thu nhỏ, kéo nền để di chuyển, kéo nút để sắp lại, nháy đúp nền để vừa khung.");
   const detail = h("div", { class: "card kg-detail empty" }, hint());
   // Khung chưa đủ rộng thì chi tiết nổi trên góc phải đồ thị (CSS); lúc chưa chọn gì thì ẩn để không che đồ thị.
   const clearDetail = () => { detail.classList.add("empty"); setKids(detail, hint()); };
