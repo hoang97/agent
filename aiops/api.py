@@ -892,9 +892,15 @@ def save_answer(episode_id: str, body: SaveAnswer, t: Tenant = Depends(current_t
     return _public(ku)
 
 
+KU_SORT = {"new": "recorded_at DESC", "helpful": "helpful_cnt DESC, recorded_at DESC", "harmful": "harmful_cnt DESC, recorded_at DESC",
+           "confidence": "confidence DESC, recorded_at DESC", "unused": "coalesce(last_used_at, recorded_at) ASC"}
+
+
 @app.get("/api/ku")
-def ku_list(status: str | None = None, kind: str | None = None, t: Tenant = Depends(current_tenant), conn=Depends(get_conn)):
-    sql = ("SELECT id,kind,scope,domain,title,content,applies_when,entities,confidence,helpful_cnt,harmful_cnt,status,valid_to,recorded_at,source_eps,source_trust,version "
+def ku_list(status: str | None = None, kind: str | None = None, q: str = Query(default="", max_length=200), sort: str = "new",
+            offset: int = Query(default=0, ge=0), limit: int = Query(default=500, ge=1, le=500),
+            t: Tenant = Depends(current_tenant), conn=Depends(get_conn)):
+    sql = ("SELECT id,kind,scope,domain,title,content,applies_when,entities,confidence,helpful_cnt,harmful_cnt,status,valid_to,recorded_at,last_used_at,source_eps,source_trust,version "
            "FROM knowledge_unit WHERE tenant_id=? AND (scope NOT LIKE 'user:%' OR scope=?)")
     args: list = [t.tenant_id, f"user:{t.user_id}"]
     if status:
@@ -903,7 +909,12 @@ def ku_list(status: str | None = None, kind: str | None = None, t: Tenant = Depe
     if kind:
         sql += " AND kind=?"
         args.append(kind)
-    return db.rows(conn.execute(sql + " ORDER BY recorded_at DESC, id LIMIT 500", args).fetchall(), "entities", "source_eps")
+    if q.strip():
+        like = "%" + q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        sql += " AND (title LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\')"
+        args += [like, like]
+    order = KU_SORT.get(sort, KU_SORT["new"])
+    return db.rows(conn.execute(sql + f" ORDER BY {order}, id LIMIT ? OFFSET ?", [*args, limit, offset]).fetchall(), "entities", "source_eps")
 
 
 @app.get("/api/ku/similar")
@@ -986,7 +997,7 @@ def knowledge_graph(q: str = "", entity: str = "", include_candidates: bool = Fa
     counts = db.rows(conn.execute(f"SELECT e.value entity, count(*) n FROM knowledge_unit k, json_each(k.entities) e WHERE "
                                   f"{visible('k.')} "
                                   "GROUP BY e.value ORDER BY n DESC LIMIT 60", args).fetchall())
-    nodes = [{k2: k[k2] for k2 in ("id", "kind", "status", "title", "content", "applies_when", "entities", "source_trust", "helpful_cnt", "harmful_cnt", "domain")}
+    nodes = [{k2: k[k2] for k2 in ("id", "kind", "status", "title", "content", "applies_when", "entities", "source_trust", "helpful_cnt", "harmful_cnt", "domain", "confidence", "recorded_at")}
              | ({"score": hits[k["id"]]} if k["id"] in hits else {}) for k in kus]
     if hits:
         nodes.sort(key=lambda n: -n.get("score", 0))

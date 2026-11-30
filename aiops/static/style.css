@@ -23,15 +23,22 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 syst
 .spacer { flex: 1; }
 .pad { padding: 8px 10px; }
 
-button { background: var(--accent); color: var(--accent-text); border: 1px solid transparent; border-radius: 8px; padding: 7px 14px; font: inherit; cursor: pointer; }
+button { background: var(--accent); color: var(--accent-text); border: 1px solid transparent; border-radius: 8px; padding: 6px 14px; font: inherit; font-weight: 500; line-height: 1.35; cursor: pointer;
+  transition: background-color .12s, border-color .12s, filter .12s; }
+button:not(:disabled):hover { filter: brightness(1.08); }
 button.ghost { background: transparent; color: var(--accent); border-color: var(--line); }
-button.danger { background: transparent; color: var(--bad); border-color: var(--bad); }
+button.ghost:not(:disabled):hover { background: var(--hover); border-color: var(--accent); filter: none; }
+button.danger { background: transparent; color: var(--bad); border-color: color-mix(in srgb, var(--bad) 55%, transparent); }
+button.danger:not(:disabled):hover { background: var(--bad-bg); filter: none; }
+/* Nút đứng ngay sau ô nhập hay đoạn chữ trong thẻ (không nằm trong .row) cần khoảng cách riêng. */
+.card > button, .card > .job-btn { margin-top: 10px; }
+.card > button + button, .job-btn + .job-btn { margin-left: 8px; }
 button:disabled { opacity: .5; cursor: default; }
 button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border-radius: 8px; background: transparent; color: var(--muted); }
 .icon-btn:hover { background: var(--hover); color: var(--text); }
 .icon-btn.on { color: var(--accent); }
-.small-btn { padding: 3px 10px; font-size: 13px; }
+.small-btn { padding: 3px 10px; font-size: 13px; border-radius: 7px; }
 input, select, textarea { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; }
 textarea { width: 100%; min-height: 90px; resize: vertical; }
 textarea.code { font-family: ui-monospace, Consolas, monospace; font-size: 13px; min-height: 220px; }
@@ -183,6 +190,9 @@ a { color: var(--accent); }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 14px; }
 .card h3 { margin: 0 0 8px; font-size: 15px; }
 h2 { font-size: 18px; margin: 0 0 12px; }
+/* Tiêu đề mục đứng sau hàng nút hay thẻ khác cần cách ra; tiêu đề đầu màn giữ sát thanh tab. */
+* + h2 { margin-top: 22px; }
+.row + .card, .row + .rb-wrap, .row + details { margin-top: 12px; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
 .spread { justify-content: space-between; }
 label.field { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
@@ -291,8 +301,11 @@ input.narrow { width: 70px; }
 .subtab { background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); padding: 8px 12px; cursor: pointer; }
 .subtab.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
 .subtab .tab-count { padding: 0 7px; font-size: 11.5px; font-weight: 600; margin-left: 6px; }
-.kg-split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); gap: 12px; align-items: start; }
-@media (max-width: 900px) { .kg-split { grid-template-columns: 1fr; } }
+/* Theo độ rộng khung (màn thường mở cạnh chat), không theo viewport: hẹp thì chi tiết xuống dưới đồ thị. */
+.kg-wrap { container-type: inline-size; }
+.kg-split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr); gap: 12px; align-items: start; }
+@container (max-width: 1080px) { .kg-split { grid-template-columns: 1fr; } .kg-detail { position: static; } }
+.kg-list-head h3 { margin: 0; }
 .kg-graph { padding: 8px; }
 .kg-canvas { position: relative; border-radius: 8px; background: var(--side); overflow: hidden; }
 .kg-svg { width: 100%; height: auto; display: block; touch-action: none; cursor: grab; user-select: none; }
@@ -320,7 +333,6 @@ input.narrow { width: 70px; }
 .kg-ent.sel rect, .kg-ent:focus-visible rect { fill: var(--accent); stroke: var(--accent); }
 .ent-sw { background: var(--panel); border: 1.5px solid var(--muted); border-radius: 2px; }
 .sw-badge { color: #fff; }
-.kg-item { cursor: pointer; } .kg-item:hover { background: var(--hover); }
 .kg-detail { position: sticky; top: 0; }
 
 .rbac { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
@@ -634,3 +646,66 @@ html[data-vt="conv"]::view-transition-new(chat) { animation: vt-conv-in .38s var
 .chatpane.flash::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 4; border-radius: 2px; animation: pane-flash 1.1s ease-out both;
   box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 32px color-mix(in srgb, var(--accent) 24%, transparent); }
 @keyframes pane-flash { 0%, 35% { opacity: 1; } 100% { opacity: 0; } }
+
+/* Danh sách tri thức: mỗi KU một dòng, mở rộng tại chỗ. */
+.ku-toolbar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; margin: 4px 0 10px; }
+.ku-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex: 1 1 320px; justify-content: flex-end; }
+.ku-filters select { padding: 5px 8px; }
+.ku-search { flex: 1 1 180px; min-width: 140px; max-width: 360px; padding: 5px 9px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips .chip { padding: 4px 12px; font-size: 13px; font-weight: 500; }
+.chip-n { margin-left: 6px; padding: 0 6px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); font-size: 11.5px; }
+.ku-list-card { padding: 0; overflow: hidden; }
+.ku-row { border-top: 1px solid var(--line); outline: none; }
+.ku-row:first-child { border-top: 0; }
+.ku-row:focus-visible { box-shadow: inset 3px 0 0 var(--accent); }
+.ku-row[aria-expanded="true"] { background: color-mix(in srgb, var(--hover) 55%, transparent); }
+.ku-row-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; cursor: pointer; flex-wrap: wrap; }
+.ku-row-head:hover { background: var(--hover); }
+.kind-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.ku-row-main { flex: 1 1 240px; min-width: 0; }
+.ku-row-title { font-weight: 600; display: flex; gap: 8px; align-items: center; min-width: 0; }
+.ku-row-snip { color: var(--muted); font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-top: 2px; }
+.ku-row-meta { color: var(--muted); font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ku-row-act { display: flex; gap: 6px; flex: none; }
+.ku-row-body { padding: 2px 14px 14px 34px; display: grid; gap: 8px; }
+.ku-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.ku-content { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ku-history table { margin-top: 6px; font-size: 13px; }
+.ku-empty { padding: 18px 14px; }
+.ku-more { display: flex; justify-content: center; margin: 4px 0 10px; }
+.ku-more:empty { display: none; }
+.ku-keys { margin: 6px 2px 14px; }
+.nowrap { white-space: nowrap; }
+.bulk-bar { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin: 0 0 10px; position: sticky; top: 0; z-index: 2; }
+.decide { border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); border-radius: 10px; background: var(--panel); margin-bottom: 12px; }
+.decide > summary { display: flex; gap: 10px; align-items: center; padding: 10px 14px; cursor: pointer; }
+.decide[open] > summary { border-bottom: 1px solid var(--line); }
+.decide-body { padding: 12px 14px 2px; max-height: 60vh; overflow-y: auto; }
+.merge-card > input, .merge-card > textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 8px; }
+
+/* Runbook: cây file kiểu GitHub. Theo độ rộng khung: hẹp thì cây nằm trên, nội dung dưới. */
+.rb-wrap { container-type: inline-size; }
+.rb { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: 12px; align-items: start; }
+@container (max-width: 720px) { .rb { grid-template-columns: 1fr; } .rb-side .rb-tree { max-height: 280px; } }
+.rb-side { padding: 10px; position: sticky; top: 0; }
+.rb-filter { width: 100%; box-sizing: border-box; padding: 5px 9px; margin-bottom: 8px; }
+.rb-tree { max-height: 65vh; overflow-y: auto; font-size: 13.5px; }
+.rb-dir > summary { list-style: none; display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; cursor: pointer; font-weight: 600; }
+.rb-dir > summary::-webkit-details-marker { display: none; }
+.rb-dir > summary:hover, .rb-file:hover { background: var(--hover); }
+.rb-icon { display: inline-block; width: 10px; color: var(--muted); transition: transform .12s; }
+.rb-dir[open] > summary .rb-icon { transform: rotate(90deg); }
+.rb-n { margin-left: auto; color: var(--muted); font-weight: 400; font-size: 12px; }
+.rb-file { display: block; width: 100%; text-align: left; background: none; color: var(--text); border: 0; border-radius: 6px; padding: 4px 6px; font-weight: 400;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rb-file.on { background: var(--info-bg); color: var(--accent); font-weight: 600; }
+.rb-none { padding: 6px; }
+.rb-view { min-height: 240px; }
+.rb-head { display: flex; align-items: center; gap: 8px; padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.rb-path { overflow-wrap: anywhere; font-size: 13.5px; }
+.rb-md { overflow-wrap: anywhere; }
+.rb-raw { margin: 0; max-height: 70vh; overflow: auto; }
+.fold > summary { cursor: pointer; }
+.fold[open] > summary { margin-bottom: 10px; }
+.golden-item { padding: 4px 0; border-top: 1px solid var(--line); } .golden-item:first-of-type { border-top: 0; }

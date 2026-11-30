@@ -217,3 +217,17 @@ def test_add_ku_activate_is_admin_only(users):
     assert [e["op"] for e in admin.get(f"/api/ku/{ku['id']}").json()["events"]] == ["PROMOTE", "ADD"]
     assert alice.post("/api/ku", json={**body, "activate": False}).json()["status"] == "candidate"
     assert {"entity": "ops", "n": 2} in alice.get("/api/knowledge/entities").json()
+
+
+def test_ku_list_search_sort_and_pages(users):
+    alice = users["alice"]
+    for i, title in enumerate(["Retention 15 ngày", "Lỗi 100%_đầy đĩa", "Restart etcd"]):
+        ku = alice.post("/api/ku", json={"kind": "fact", "title": title, "content": f"nội dung {i}"}).json()
+        with db.session() as conn:
+            conn.execute("UPDATE knowledge_unit SET recorded_at=? WHERE id=?", (db.later(days=i - 3), ku["id"]))
+    got = lambda **p: [k["title"] for k in alice.get("/api/ku", params=p).json()]
+    assert got(q="restart") == ["Restart etcd"]
+    assert got(q="100%_") == ["Lỗi 100%_đầy đĩa"] and got(q="0%x") == []  # % và _ là chữ thường, không phải ký tự đại diện
+    assert got(q="nội dung", limit=2) == ["Restart etcd", "Lỗi 100%_đầy đĩa"]  # mới nhất trước
+    assert got(q="nội dung", limit=2, offset=2) == ["Retention 15 ngày"]
+    assert alice.get("/api/ku", params={"limit": 0}).status_code == 422

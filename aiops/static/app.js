@@ -325,7 +325,7 @@ const NAV_ADMIN = [["episodes", "Nhật ký", "list"], ["metrics", "Đo lường
 const TABS = [...NAV_MAIN, ...NAV_ADMIN];
 // Link và localStorage cũ còn trỏ tới các mục đã gộp.
 const OLD_TABS = { connections: ["tools", "connections"], compile: ["knowledge", "compiled"], policy: ["settings", "policy"] };
-const OLD_SUBS = { "knowledge/units": "inbox" };
+const OLD_SUBS = { "knowledge/units": "ku", "knowledge/inbox": "ku", "knowledge/store": "ku" };
 const VIEWS = {};
 let conversationList = null;
 
@@ -1386,7 +1386,7 @@ function lintCard(report, reload, jobs) {
     const b = r.backlog;
     setKids(box, 
       h("div", { class: "row spread" }, h("b", {}, "Kiểm tra kho tri thức"), h("span", { class: "small muted" }, `lần gần nhất ${fmtTime(r.at)}`), runBtn()),
-      h("div", { class: "small" }, h("a", { href: "#", onclick: (e) => { e.preventDefault(); go("knowledge", undefined, "inbox"); } }, `${b.candidates} ứng viên chờ duyệt`),
+      h("div", { class: "small" }, h("a", { href: "#", onclick: (e) => { e.preventDefault(); store.set("ku:list-status", "candidate"); go("knowledge", undefined, "ku"); } }, `${b.candidates} ứng viên chờ duyệt`),
         `${b.oldest ? `, cũ nhất từ ${fmtTime(b.oldest)}` : ""}; khoảng ${b.new_per_day} KU mới mỗi ngày.` + (r.linked ? ` Đã nối thêm ${r.linked} cặp KU cùng chủ đề.` : "")),
       r.expired.length > 0 && h("details", {}, h("summary", { class: "small" }, `Đã loại ${r.expired.length} ứng viên quá ${r.stale_days} ngày chưa được duyệt hay xác nhận (hoàn tác được trong Lịch sử của từng KU)`),
         list(r.expired, (x) => h("li", {}, x.title))),
@@ -1431,32 +1431,50 @@ function mergeProposalsCard(reload, jobs) {
   return box;
 }
 
-// Thẻ một KU ở Chờ duyệt và Kho. "Lịch sử" mở ngay dưới thẻ; duyệt hay hoàn tác xong thì reload vẽ lại danh sách.
-function kuCard(k, { reload, onPick }) {
-  const hist = h("div");
-  const toggleHistory = guard(async () => {
-    if (hist.firstChild) return setKids(hist);
+const shortAgo = (iso) => {
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  return s < 3600 ? `${Math.max(1, Math.round(s / 60))} phút` : s < 86400 ? `${Math.round(s / 3600)} giờ` : s < 2592000 ? `${Math.round(s / 86400)} ngày` : new Date(iso).toLocaleDateString("vi-VN");
+};
+
+// Một dòng KU: chấm màu loại, tiêu đề, một dòng nội dung, ✓/✗, tuổi. Bấm (hoặc Enter) mở nội dung đầy đủ, nguồn và lịch sử ngay dưới dòng.
+// onOpen: báo nơi gọi khi dòng được mở (đồ thị dùng để làm nổi nút tương ứng).
+function kuRow(k, { reload, onPick, onOpen, hideStatus }) {
+  const body = h("div", { class: "ku-row-body hidden" });
+  const canReview = k.status === "candidate" && isAdmin();
+  const review = (approve) => guard(async () => { await api("POST", `/api/ku/${k.id}/review`, { approve }); toast(approve ? "Đã chấp nhận" : "Đã loại"); await reload(); });
+  let loaded = false;
+  const toggle = guard(async () => {
+    const open = body.classList.toggle("hidden") === false;
+    row.setAttribute("aria-expanded", String(open));
+    if (open && onOpen) onOpen(k);
+    if (!open || loaded) return;
+    loaded = true;
     const ku = await api("GET", `/api/ku/${k.id}`);
     const undo = (ev) => guard(async () => { await api("POST", `/api/ku/events/${ev.id}/rollback`); toast("Đã hoàn tác"); await reload(); });
-    setKids(hist, h("div", { class: "small" }, `Nguồn: ${trustText(ku.source_trust)} · phiên bản ${ku.version} · `, ...kuSources(ku.sources)),
-      h("table", {}, h("tbody", {}, ku.events.map((ev) => h("tr", {}, h("td", {}, fmtTime(ev.at)), h("td", {}, KU_OP_LABEL[ev.op] || ev.op), h("td", {}, ev.actor), h("td", {}, ev.reason || ""),
-        h("td", {}, isAdmin() && h("button", { class: "ghost", onclick: undo(ev) }, "Hoàn tác")))))));
+    setKids(body, h("div", { class: "ku-badges" }, ...kuBadges(k), h("span", { class: "badge" }, k.domain)),
+      h("div", { class: "ku-content" }, k.content), k.applies_when && h("div", { class: "small" }, h("b", {}, "Áp dụng khi: "), k.applies_when),
+      h("div", { class: "small muted" }, `✓${k.helpful_cnt} ✗${k.harmful_cnt} · tin cậy ${k.confidence} · phiên bản ${ku.version} · ghi nhận ${fmtTime(k.recorded_at)} · nguồn: `, ...kuSources(ku.sources)),
+      ku.events.length > 0 && h("details", { class: "ku-history" }, h("summary", { class: "small" }, `Lịch sử (${ku.events.length})`),
+        h("table", {}, h("tbody", {}, ku.events.map((ev) => h("tr", {}, h("td", { class: "nowrap" }, fmtTime(ev.at)), h("td", {}, KU_OP_LABEL[ev.op] || ev.op), h("td", {}, ev.actor),
+          h("td", {}, ev.reason || ""), h("td", {}, isAdmin() && h("button", { type: "button", class: "ghost small-btn", onclick: undo(ev) }, "Hoàn tác"))))))));
   });
-  const review = (approve) => guard(async () => { await api("POST", `/api/ku/${k.id}/review`, { approve }); toast(approve ? "Đã chấp nhận" : "Đã loại"); await reload(); });
-  const canReview = k.status === "candidate" && isAdmin();
-  return h("div", { class: "card" },
-    h("div", { class: "row spread" }, h("div", { class: "row" }, onPick && h("input", { type: "checkbox", class: "ku-pick", "aria-label": "Chọn " + k.title,
-      onchange: (e) => onPick(k.id, e.target.checked) }), h("h3", {}, k.title)),
-      h("div", {}, ...kuBadges(k), h("span", { class: "badge" }, k.domain))),
-    h("div", {}, k.content), k.applies_when && h("div", { class: "small" }, "Áp dụng: " + k.applies_when),
-    h("div", { class: "small" }, `✓${k.helpful_cnt} ✗${k.harmful_cnt} · tin cậy ${k.confidence} · ghi nhận ${fmtTime(k.recorded_at)}`),
-    h("div", { class: "row" }, canReview && h("button", { onclick: review(true) }, "Chấp nhận"), canReview && h("button", { class: "danger", onclick: review(false) }, "Loại"),
-      h("button", { class: "ghost", onclick: toggleHistory }, "Lịch sử")),
-    hist);
+  const row = h("div", { class: "ku-row", tabindex: 0, "aria-expanded": "false", "data-id": k.id },
+    h("div", { class: "ku-row-head", onclick: (ev) => { if (!ev.target.closest("button, input, a")) toggle(); } },
+      onPick && h("input", { type: "checkbox", class: "ku-pick", "aria-label": "Chọn " + k.title, onchange: (e) => onPick(k.id, e.target.checked) }),
+      h("span", { class: `kind-dot ${KIND_CLASS[k.kind] || ""}`, title: KIND_LABEL[k.kind] || k.kind }),
+      h("div", { class: "ku-row-main" }, h("div", { class: "ku-row-title" }, k.title, k.status !== "active" && k.status !== hideStatus && badge(k.status), k.source_trust === "external_untrusted" && h("span", { class: "badge warn" }, trustText(k.source_trust))),
+        h("div", { class: "ku-row-snip" }, k.content)),
+      h("span", { class: "ku-row-meta", title: `ghi nhận ${fmtTime(k.recorded_at)}` }, `✓${k.helpful_cnt} ✗${k.harmful_cnt} · ${shortAgo(k.recorded_at)}`),
+      canReview && h("span", { class: "ku-row-act" }, h("button", { type: "button", class: "small-btn", title: "Chấp nhận (a)", onclick: review(true) }, "Chấp nhận"),
+        h("button", { type: "button", class: "danger small-btn", title: "Loại (x)", onclick: review(false) }, "Loại"))),
+    body);
+  row.toggle = toggle;
+  row.review = canReview && review;
+  return row;
 }
 const addKuLink = (text = "Thêm tri thức") => h("a", { href: "#", onclick: (e) => { e.preventDefault(); openKuAdd && openKuAdd(); } }, text);
 
-// Badge số trên tab Chờ duyệt: ứng viên + đề xuất gộp. Tab Chờ duyệt dùng luôn kết quả để vẽ thẻ mâu thuẫn.
+// Badge số trên tab Tri thức: ứng viên + đề xuất gộp. Tab Tri thức dùng luôn kết quả cho chip Ứng viên và dải Cần quyết định.
 let inboxBadge = null;
 async function refreshInbox() {
   const r = await api("GET", "/api/knowledge/inbox");
@@ -1464,14 +1482,13 @@ async function refreshInbox() {
   return r;
 }
 
-// Mâu thuẫn chỉ hiện ở đây; chấp nhận ứng viên thì KU cũ hết hiệu lực qua cạnh contradicts, loại thì giữ KU cũ.
+// Chấp nhận ứng viên thì KU cũ hết hiệu lực qua cạnh contradicts, loại thì giữ KU cũ.
 function contradictionsCard(list) {
   return list.length > 0 && h("div", { class: "card" }, h("b", {}, `${list.length} ứng viên mâu thuẫn với KU đang dùng`),
-    h("div", { class: "small muted" }, "Chấp nhận ứng viên (bên dưới) thì KU đang dùng hết hiệu lực; loại ứng viên thì giữ KU đang dùng."),
+    h("div", { class: "small muted" }, "Chấp nhận ứng viên (trong danh sách bên dưới) thì KU đang dùng hết hiệu lực; loại ứng viên thì giữ KU đang dùng."),
     h("ul", { class: "small" }, list.map((x) => h("li", {}, h("b", {}, x.new_title), " (ứng viên) ↔ ", x.old_title, " (đang dùng)"))));
 }
 
-// Chờ duyệt: mâu thuẫn → đề xuất gộp → kết quả tổng hợp đang mở → ứng viên. Người không phải admin chỉ xem ứng viên.
 // Tìm KU trùng (dedup.py, gọi LLM) chạy nền; đề xuất gộp sinh ra nằm ở Chờ duyệt.
 function dedupCard() {
   const box = h("div", { class: "card" });
@@ -1486,33 +1503,53 @@ function dedupCard() {
         jobBtn(r.running && { status: "running" }, { label: "Tìm KU trùng ngay", busyLabel: "Đang tìm KU trùng…", cls: "ghost", run: start,
           title: "Xét từng trang thực thể; cụm không đổi từ lần trước được bỏ qua" })),
       h("div", { class: "small muted" }, "Vòng nền tìm mỗi ngày. Ứng viên nói đúng điều một KU đã có được tự gộp; nhóm có KU đang dùng thành đề xuất ở ",
-        h("a", { href: "#", onclick: (e) => { e.preventDefault(); go("knowledge", undefined, "inbox"); } }, `Chờ duyệt (${r.proposals.length})`), "."));
+        h("a", { href: "#", onclick: (e) => { e.preventDefault(); store.set("ku:decide-open", true); go("knowledge", undefined, "ku"); } }, `Cần quyết định (${r.proposals.length})`), " ở tab Tri thức."));
     if (r.running) setTimeout(() => { if (document.contains(box)) poll().then(refreshInbox).catch(() => {}); }, 4000);
   }
   poll().catch((e) => toast(e.message, true));
   return box;
 }
 
-async function knowledgeInboxView(main) {
+// Phím trong danh sách KU: j/k di chuyển, Enter mở, a chấp nhận, x loại. Không bắt khi đang gõ; chỉ khi danh sách còn trên trang.
+let kuKeys = null;
+window.addEventListener("keydown", (e) => {
+  if (!kuKeys || e.ctrlKey || e.metaKey || e.altKey || !"jkax".includes(e.key) && e.key !== "Enter") return;
+  if (e.target.closest && e.target.closest("input, textarea, select, button, a, [contenteditable]")) return;
+  if (kuKeys(e)) e.preventDefault();
+});
+
+// Tri thức: một danh sách cho mọi trạng thái, mới nhất trước. Việc cần admin quyết (mâu thuẫn, đề xuất gộp) thu vào một dải đóng sẵn
+// để không đẩy danh sách xuống. Người không phải admin chỉ xem.
+async function knowledgeListView(main) {
   const admin = isAdmin();
+  const PAGE = 50;
+  const STATUS = [["", "Tất cả"], ["candidate", "Ứng viên"], ["active", "Hiệu lực"], ["deprecated", "Hết hiệu lực"], ["rejected", "Bị loại"]];
+  let status = store.get("ku:list-status", admin ? "candidate" : "");
   const kindSel = persist(h("select", { "aria-label": "Loại", onchange: () => load() }, [["", "Mọi loại"], ...Object.entries(KIND_LABEL)].map(([v, l]) => h("option", { value: v }, l))), "ku:kind");
-  const box = h("div");
-  const contra = h("div");
+  const sortSel = persist(h("select", { "aria-label": "Sắp xếp", onchange: () => load() }, [["new", "Mới nhất"], ["helpful", "✓ nhiều nhất"], ["harmful", "✗ nhiều nhất"],
+    ["confidence", "Tin cậy cao"], ["unused", "Lâu chưa dùng"]].map(([v, l]) => h("option", { value: v }, l))), "ku:sort");
+  const search = h("input", { type: "search", class: "ku-search", placeholder: "Tìm theo tiêu đề, nội dung…", "aria-label": "Tìm tri thức" });
+  let timer = 0;
+  search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => load(), 300); });
+  const chips = h("div", { class: "chips", role: "group", "aria-label": "Trạng thái" });
+  const decideBox = h("div");
   const consolidated = h("div");
+  const listBox = h("div", { class: "ku-list" });
+  const more = h("div", { class: "ku-more" });
   const selected = new Set();
   const countLabel = h("span", { class: "small" });
-  const bulkBar = h("div", { class: "card row bulk-bar hidden" });
-  let current = [];
+  const bulkBar = h("div", { class: "bulk-bar row hidden" });
+  let current = [], inbox = { candidates: 0, contradictions: [], merges: 0 };
   const batch = (ids, approve) => api("POST", "/api/ku/review-batch", { ids: [...ids], approve });
   const syncBulk = () => {
-    bulkBar.classList.toggle("hidden", !admin || current.length === 0);
-    countLabel.textContent = selected.size ? `Đã chọn ${selected.size}/${current.length}` : `${current.length} ứng viên`;
+    bulkBar.classList.toggle("hidden", !admin || status !== "candidate" || current.length === 0);
+    countLabel.textContent = selected.size ? `Đã chọn ${selected.size}/${current.length}` : `${current.length} ứng viên đã tải`;
     for (const b of bulkBar.querySelectorAll("button.needs-sel")) b.disabled = selected.size === 0;
   };
   const selectAll = h("input", { type: "checkbox", "aria-label": "Chọn tất cả", onchange: () => {
     selected.clear();
     if (selectAll.checked) current.forEach((k) => selected.add(k.id));
-    box.querySelectorAll("input.ku-pick").forEach((c) => { c.checked = selectAll.checked; });
+    listBox.querySelectorAll("input.ku-pick").forEach((c) => { c.checked = selectAll.checked; });
     syncBulk();
   } });
   const doBatch = (approve) => guard(async () => {
@@ -1611,43 +1648,63 @@ async function knowledgeInboxView(main) {
       h("div", { class: "row" }, h("button", { type: "button", class: "ghost", onclick: () => { store.set("ku:consolidate", null); setKids(consolidated); } }, "Đóng đề xuất")));
   }
 
-  async function load() {
-    const q = new URLSearchParams({ status: "candidate" });
+  const drawChips = () => setKids(chips, STATUS.map(([v, l]) => h("button", { type: "button", class: "chip" + (v === status ? " on" : ""), "aria-pressed": String(v === status),
+    onclick: () => { status = v; store.set("ku:list-status", v); load(); } }, l, v === "candidate" && inbox.candidates > 0 && h("span", { class: "chip-n" }, String(inbox.candidates)))));
+  // Dải Cần quyết định: đóng sẵn; đề xuất gộp chỉ tải khi mở lần đầu vì mỗi đề xuất là một thẻ lớn.
+  const jobs = admin ? await jobsOf("knowledge") : {};
+  let mergesEl = null;
+  const drawDecide = () => {
+    const n = inbox.contradictions.length + inbox.merges;
+    if (!admin || !n) return setKids(decideBox);
+    const parts = [inbox.contradictions.length && `${inbox.contradictions.length} mâu thuẫn`, inbox.merges && `${inbox.merges} đề xuất gộp`].filter(Boolean).join(" · ");
+    const inner = h("div", { class: "decide-body" });
+    const box = h("details", { class: "decide", open: store.get("ku:decide-open", false) },
+      h("summary", {}, h("b", {}, "Cần quyết định"), h("span", { class: "pill warn" }, parts)), inner);
+    const fill = () => { if (!box.open) return; setKids(inner, contradictionsCard(inbox.contradictions), mergesEl ||= mergeProposalsCard(load, jobs)); };
+    box.addEventListener("toggle", () => { store.set("ku:decide-open", box.open || null); fill(); });
+    setKids(decideBox, box);
+    fill();
+  };
+  async function load(append = false) {
+    const q = new URLSearchParams({ sort: sortSel.value, limit: String(PAGE), offset: String(append ? current.length : 0) });
+    if (status) q.set("status", status);
     if (kindSel.value) q.set("kind", kindSel.value);
-    const [list, inbox] = await Promise.all([api("GET", "/api/ku?" + q), refreshInbox()]);
-    current = list;
-    selected.clear();
-    selectAll.checked = false;
-    setKids(contra, contradictionsCard(inbox.contradictions));
-    const onPick = admin && ((id, on) => { on ? selected.add(id) : selected.delete(id); syncBulk(); });
-    setKids(box, ...(current.length ? current.map((k) => kuCard(k, { reload: load, onPick }))
-      : [h("div", { class: "card muted" }, "Không có ứng viên chờ duyệt. ", addKuLink(), " bạn biết để agent dùng ở các lượt sau.")]));
+    if (search.value.trim()) q.set("q", search.value.trim());
+    const [page, box] = await Promise.all([api("GET", "/api/ku?" + q), append ? inbox : refreshInbox()]);
+    inbox = box;
+    if (!append) { current = []; selected.clear(); selectAll.checked = false; setKids(listBox); mergesEl = null; drawDecide(); }
+    current = current.concat(page);
+    drawChips();
+    const onPick = admin && status === "candidate" && ((id, on) => { on ? selected.add(id) : selected.delete(id); syncBulk(); });
+    addKids(listBox, ...page.map((k) => kuRow(k, { reload: () => load(), onPick, hideStatus: status })));  // đang lọc một trạng thái thì badge đó thừa
+    if (!current.length) setKids(listBox, h("div", { class: "muted ku-empty" }, search.value.trim() ? "Không có tri thức nào khớp. " : "Không có tri thức ở trạng thái này. ",
+      addKuLink(), " bạn biết để agent dùng ở các lượt sau."));
+    setKids(more, page.length === PAGE && h("button", { type: "button", class: "ghost", onclick: guard(() => load(true)) }, "Tải thêm"));
     syncBulk();
   }
-  const jobs = admin ? await jobsOf("knowledge") : {};
-  addKids(main, h("h2", {}, "Chờ duyệt"),
-    !admin && h("div", { class: "small muted" }, "Chỉ admin duyệt được. Đây là các ứng viên agent chưa dùng tới khi được chấp nhận."),
-    h("div", { class: "row" }, kindSel), contra, admin && mergeProposalsCard(load, jobs), consolidated, bulkBar, box);
+  kuKeys = (e) => {
+    if (!document.contains(listBox) || state.tab !== "knowledge") { kuKeys = null; return false; }
+    const rows = [...listBox.querySelectorAll(".ku-row")];
+    const cur = document.activeElement?.closest?.(".ku-row");
+    const i = rows.indexOf(cur);
+    if (e.key === "j" || e.key === "k") {
+      const next = rows[e.key === "j" ? Math.min(rows.length - 1, i + 1) : Math.max(0, i - 1)];
+      next?.focus(); next?.scrollIntoView({ block: "nearest" });
+      return !!next;
+    }
+    if (!cur) return false;
+    if (e.key === "Enter") { cur.toggle(); return true; }
+    if (!cur.review) return false;
+    const after = rows[i + 1]?.dataset.id;  // sau khi vẽ lại, chuyển tới dòng kế tiếp để duyệt liền tay
+    cur.review(e.key === "a")().then(() => listBox.querySelector(`.ku-row[data-id="${after}"]`)?.focus());
+    return true;
+  };
+  addKids(main, decideBox, consolidated,
+    h("div", { class: "ku-toolbar" }, chips, h("div", { class: "ku-filters" }, search, kindSel, sortSel)),
+    bulkBar, h("div", { class: "card ku-list-card" }, listBox), more,
+    h("div", { class: "small muted ku-keys" }, "Phím: j/k di chuyển · Enter mở · ", admin && "a chấp nhận · x loại · ", "n thêm tri thức"));
   await load();
   if (admin) resume().catch((e) => toast(e.message, true));
-}
-
-// Kho: xem KU mọi trạng thái; ứng viên vẫn duyệt được tại thẻ, duyệt hàng loạt nằm ở Chờ duyệt.
-async function knowledgeStoreView(main) {
-  const statusSel = persist(h("select", { "aria-label": "Trạng thái", onchange: () => load() }, [["active", "Hiệu lực"], ["candidate", "Ứng viên"], ["deprecated", "Hết hiệu lực"], ["rejected", "Bị loại"], ["", "Tất cả"]].map(([v, l]) => h("option", { value: v }, l))), "ku:store-status");
-  const kindSel = persist(h("select", { "aria-label": "Loại", onchange: () => load() }, [["", "Mọi loại"], ...Object.entries(KIND_LABEL)].map(([v, l]) => h("option", { value: v }, l))), "ku:store-kind");
-  const box = h("div");
-  async function load() {
-    const q = new URLSearchParams();
-    if (statusSel.value) q.set("status", statusSel.value);
-    if (kindSel.value) q.set("kind", kindSel.value);
-    const list = await api("GET", "/api/ku" + (q.toString() ? "?" + q : ""));
-    setKids(box, ...(list.length ? list.map((k) => kuCard(k, { reload: load }))
-      : [h("div", { class: "card muted" }, "Không có KU ở trạng thái này. ", addKuLink(), " bạn biết để agent dùng ở các lượt sau.")]));
-    if (statusSel.value === "candidate") refreshInbox().catch(() => {});
-  }
-  addKids(main, h("h2", {}, "Kho tri thức"), h("div", { class: "row" }, statusSel, kindSel), box);
-  await load();
 }
 
 // Bảo trì (chỉ admin): chạy học, kiểm tra kho, tìm KU trùng. Việc cần người quyết sinh ra từ đây nằm ở Chờ duyệt.
@@ -1712,26 +1769,94 @@ function pendingSection(r, jobs) {
       h("button", { class: "danger", disabled: deciding && deciding.status === "running", onclick: guard(decide(false)) }, "Từ chối cả đề xuất"))));
 }
 
+// Cây file của repo tri thức kiểu GitHub: thư mục gập/mở (nhớ theo trình duyệt), lọc theo tên, file đang xem tô đậm; nội dung hiện bên phải
+// (khung rộng) hoặc bên dưới (khung hẹp), mặc định dạng định dạng, có nút xem thô.
+function fileBrowser(files) {
+  const opened = new Set(store.get("rb:open", ["core", "playbooks"]));
+  let current = store.get("rb:file", null);
+  if (current && !files.includes(current)) current = null;
+  let raw = false, text = "";
+  const filter = h("input", { type: "search", class: "rb-filter", placeholder: `Lọc ${files.length} file…`, "aria-label": "Lọc file" });
+  const tree = h("div", { class: "rb-tree", role: "tree" });
+  const head = h("div", { class: "rb-head" });
+  const body = h("div", { class: "rb-body" });
+  // {dirs: Map<tên, nút>, files: [đường dẫn]}
+  const root = { dirs: new Map(), files: [] };
+  for (const f of files) {
+    const parts = f.split("/");
+    let node = root;
+    for (const d of parts.slice(0, -1)) { if (!node.dirs.has(d)) node.dirs.set(d, { dirs: new Map(), files: [] }); node = node.dirs.get(d); }
+    node.files.push(f);
+  }
+  const count = (n) => n.files.length + [...n.dirs.values()].reduce((a, d) => a + count(d), 0);
+  const drawBody = () => {
+    if (!current) { setKids(head, h("span", { class: "muted" }, "Chọn một file ở cây bên cạnh.")); return setKids(body); }
+    const crumbs = current.split("/");
+    setKids(head, h("span", { class: "rb-path" }, ...crumbs.flatMap((c, i) => [i > 0 && h("span", { class: "muted" }, " / "), i === crumbs.length - 1 ? h("b", {}, c) : c])),
+      h("span", { class: "spacer" }), h("button", { type: "button", class: "ghost small-btn", "aria-pressed": String(raw), onclick: () => { raw = !raw; drawBody(); } }, raw ? "Xem định dạng" : "Xem thô"));
+    setKids(body, raw || !current.endsWith(".md") ? h("pre", { class: "rb-raw" }, text) : h("div", { class: "prose rb-md" }, renderMarkdown(text)));
+  };
+  const open = guard(async (path) => {
+    current = path; store.set("rb:file", path);
+    tree.querySelectorAll(".rb-file").forEach((b) => b.classList.toggle("on", b.dataset.path === path));
+    setKids(body, busy("Đang tải…"));
+    text = (await api("GET", "/api/knowledge/file?path=" + encodeURIComponent(path))).content;
+    drawBody();
+    if (view.offsetTop > side.offsetTop + 10) view.scrollIntoView({ block: "nearest" });  // khung hẹp: nội dung nằm dưới cây
+  });
+  const drawTree = () => {
+    const needle = filter.value.trim().toLowerCase();
+    const walk = (node, prefix, depth) => {
+      const kids = [];
+      for (const [name, d] of [...node.dirs].sort(([a], [b]) => a.localeCompare(b))) {
+        const path = prefix + name;
+        const inner = walk(d, path + "/", depth + 1);
+        if (needle && !inner.length) continue;
+        const det = h("details", { class: "rb-dir", open: needle || opened.has(path) },
+          h("summary", { style: `padding-left:${depth * 14 + 6}px` }, h("span", { class: "rb-icon", "aria-hidden": "true" }, "▸"), name, h("span", { class: "rb-n" }, String(count(d)))), ...inner);
+        det.addEventListener("toggle", () => { if (needle) return; det.open ? opened.add(path) : opened.delete(path); store.set("rb:open", [...opened]); });
+        kids.push(det);
+      }
+      for (const f of node.files.sort()) {
+        if (needle && !f.toLowerCase().includes(needle)) continue;
+        kids.push(h("button", { type: "button", class: "rb-file" + (f === current ? " on" : ""), "data-path": f, title: f, style: `padding-left:${depth * 14 + 22}px`, onclick: () => open(f) },
+          f.split("/").pop()));
+      }
+      return kids;
+    };
+    const items = walk(root, "", 0);
+    setKids(tree, ...(items.length ? items : [h("div", { class: "muted small rb-none" }, files.length ? "Không có file khớp." : "Chưa có file. Biên dịch để sinh runbook.")]));
+  };
+  filter.addEventListener("input", drawTree);
+  const side = h("div", { class: "card rb-side" }, filter, tree), view = h("div", { class: "card rb-view" }, head, body);
+  drawTree(); drawBody();
+  if (current) open(current);
+  return h("div", { class: "rb-wrap" }, h("div", { class: "rb" }, side, view));
+}
+
 async function compiledView(main) {
   const [runs, files, golden, jobs] = await Promise.all([api("GET", "/api/compile/runs"), api("GET", "/api/knowledge/files"), api("GET", "/api/golden"),
     isAdmin() ? jobsOf("compile") : {}]);
-  const viewer = h("pre", {}, "Chọn một file.");
-  const show = (path) => guard(async () => { const f = await api("GET", "/api/knowledge/file?path=" + encodeURIComponent(path)); viewer.textContent = f.content; });
   const compile = async () => { const r = await api("POST", "/api/compile"); toast("Biên dịch: " + (LABEL[r.status] || r.status)); renderShell(); };
   const rollback = async () => { await api("POST", "/api/compile/rollback"); toast("Đã hoàn tác lần publish gần nhất"); renderShell(); };
   const query = h("input", { placeholder: "Câu hỏi golden", "aria-label": "Câu hỏi golden" });
   const domain = h("select", { "aria-label": "Loại nhiệm vụ" }, ["k8s_ops", "observability", "docs", "research", "general"].map((x) => h("option", {}, x)));
   const terms = h("input", { placeholder: "Từ khóa kỳ vọng, cách nhau dấu phẩy", "aria-label": "Từ khóa kỳ vọng" });
   const addGolden = guard(async () => { await api("POST", "/api/golden", { query: query.value, expect_domain: domain.value, expect_terms: terms.value.split(",").map((s) => s.trim()).filter(Boolean) }); renderShell(); });
+  const done = runs.filter((r) => r.status !== "pending_review");
   addKids(main, h("h2", {}, "Runbook (L2)"), isAdmin() && h("div", { class: "row" }, jobBtn(jobs.compile, { label: "Biên dịch ngay", busyLabel: "Đang biên dịch…", cls: "", run: compile, onDone: renderShell }),
     jobBtn(jobs.rollback, { label: "Hoàn tác publish gần nhất", busyLabel: "Đang hoàn tác…", cls: "danger", run: rollback, onDone: renderShell })),
-    h("div", { class: "split", style: null }, h("div", { class: "card filelist" }, h("h3", {}, "File"), files.length ? files.map((f) => h("button", { onclick: show(f) }, f)) : "Chưa có file."), h("div", { class: "card" }, h("h3", {}, "Nội dung"), viewer)),
-    pendingSection(runs.find((r) => r.status === "pending_review"), jobs), autoPublishedSection(runs, jobs),
-    h("h2", {}, "Lịch sử publish"), runs.filter((r) => r.status !== "pending_review").length ? h("div", { class: "card scroll" }, h("table", {}, h("tbody", {},
-      runs.filter((r) => r.status !== "pending_review").map((r) => h("tr", {}, h("td", {}, fmtTime(r.created_at)), h("td", {}, badge(r.status)),
+    pendingSection(runs.find((r) => r.status === "pending_review"), jobs),
+    fileBrowser(files),
+    autoPublishedSection(runs, jobs),
+    h("details", { class: "card fold" }, h("summary", {}, h("b", {}, "Lịch sử publish"), h("span", { class: "small muted" }, ` ${done.length} lần`)),
+      done.length ? h("div", { class: "scroll" }, h("table", {}, h("tbody", {},
+      done.map((r) => h("tr", {}, h("td", { class: "nowrap" }, fmtTime(r.created_at)), h("td", {}, badge(r.status)),
         h("td", {}, r.decided_by === "auto" ? "tự publish" : r.decided_by || r.actor),
-        h("td", { class: "small" }, r.changed.join(", ") || r.reason || "", r.summary && r.summary.rules_auto ? ` · ${r.summary.rules_auto.length} quy ước tự publish` : "")))))) : h("div", { class: "card muted" }, "Chưa biên dịch lần nào."),
-    h("h2", {}, `Golden task (${golden.length})`), h("div", { class: "card" }, golden.map((g) => h("div", {}, g.query, " ", h("span", { class: "badge" }, g.expect_domain), " ", h("span", { class: "small" }, g.expect_terms.join(", ")))), isAdmin() && h("div", { class: "row" }, query, domain, terms, h("button", { class: "ghost", onclick: addGolden }, "Thêm"))));
+        h("td", { class: "small" }, r.changed.join(", ") || r.reason || "", r.summary && r.summary.rules_auto ? ` · ${r.summary.rules_auto.length} quy ước tự publish` : "")))))) : h("div", { class: "muted small" }, "Chưa biên dịch lần nào.")),
+    h("details", { class: "card fold" }, h("summary", {}, h("b", {}, "Golden task"), h("span", { class: "small muted" }, ` ${golden.length} câu`)),
+      golden.map((g) => h("div", { class: "golden-item" }, g.query, " ", h("span", { class: "badge" }, g.expect_domain), " ", h("span", { class: "small muted" }, g.expect_terms.join(", ")))),
+      isAdmin() && h("div", { class: "row" }, query, domain, terms, h("button", { class: "ghost", onclick: addGolden }, "Thêm"))));
 };
 
 const ACTION_LABEL = { read: "đọc", write: "ghi", destructive: "phá hủy", exec: "thực thi", external_send: "gửi ra ngoài" };
@@ -2261,6 +2386,7 @@ function similarEntities(name, all) {
 }
 
 function graphCanvas({ nodes, links, W, H, onKu, onEntity, selected, highlight }) {
+  // W×H là khung lúc dàn lực; vẽ thì viewBox theo đúng độ rộng khung chứa để chữ giữ cỡ thật khi khung hẹp (xem resize bên dưới).
   const pos = new Map(nodes.map((n) => [n.id, n]));
   const adj = new Map(nodes.map((n) => [n.id, new Set([n.id])]));
   for (const l of links) { adj.get(l.source)?.add(l.target); adj.get(l.target)?.add(l.source); }
@@ -2281,23 +2407,25 @@ function graphCanvas({ nodes, links, W, H, onKu, onEntity, selected, highlight }
     nodeEls.set(n.id, g);
   }
   addKids(layer, ...linkEls.map((x) => x.el), ...nodeEls.values());
-  const el = svg("svg", { class: "kg-svg", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Đồ thị tri thức, cuộn để phóng to, kéo để di chuyển" }, layer);
+  const el = svg("svg", { class: "kg-svg", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Đồ thị tri thức, Ctrl + cuộn để phóng to, kéo để di chuyển" }, layer);
 
+  // Zoom chỉ đổi vị trí (tọa độ màn hình = x·k + dịch), không phóng nút và chữ: khung hẹp hay thu nhỏ vẫn đọc được tên.
+  const sx = (x) => x * view.k + view.x, sy = (y) => y * view.k + view.y;
   const placeLinks = (only) => linkEls.forEach(({ l, el: line }) => {
     if (only && l.source !== only && l.target !== only) return;
     const a = pos.get(l.source), b = pos.get(l.target);
-    line.setAttribute("x1", a.x); line.setAttribute("y1", a.y); line.setAttribute("x2", b.x); line.setAttribute("y2", b.y);
+    line.setAttribute("x1", sx(a.x)); line.setAttribute("y1", sy(a.y)); line.setAttribute("x2", sx(b.x)); line.setAttribute("y2", sy(b.y));
   });
-  const placeNode = (n) => nodeEls.get(n.id).setAttribute("transform", `translate(${n.x},${n.y})`);
-  const apply = () => { layer.setAttribute("transform", `translate(${view.x},${view.y}) scale(${view.k})`); el.classList.toggle("zoomed", view.k >= 1.3); };
-  nodes.forEach(placeNode); placeLinks();
+  const placeNode = (n) => nodeEls.get(n.id).setAttribute("transform", `translate(${sx(n.x)},${sy(n.y)})`);
+  const apply = () => { nodes.forEach(placeNode); placeLinks(); el.classList.toggle("zoomed", view.k >= 1.3); };
 
   function fit() {
     if (!nodes.length) return;
-    const xs = nodes.map((n) => n.x), ys = nodes.map((n) => n.y), pad = 40;
-    const x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad + 120, y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;
-    const k = Math.min(2.5, W / (x1 - x0), H / (y1 - y0));
-    view = { k, x: (W - (x1 - x0) * k) / 2 - x0 * k, y: (H - (y1 - y0) * k) / 2 - y0 * k };
+    const xs = nodes.map((n) => n.x), ys = nodes.map((n) => n.y);
+    const P = 28, LABEL = 140;  // đệm và chỗ cho tên bên phải, tính bằng px màn hình vì nút và chữ không co theo zoom
+    const x0 = Math.min(...xs), y0 = Math.min(...ys), dx = Math.max(...xs) - x0 || 1, dy = Math.max(...ys) - y0 || 1;
+    const k = Math.min(2.5, (W - 2 * P - LABEL) / dx, (H - 2 * P) / dy);
+    view = { k, x: P + (W - 2 * P - LABEL - dx * k) / 2 - x0 * k, y: P + (H - 2 * P - dy * k) / 2 - y0 * k };
     apply();
   }
   const toSvg = (ev) => { const p = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(el.getScreenCTM().inverse()); return { x: p.x, y: p.y }; };
@@ -2306,7 +2434,8 @@ function graphCanvas({ nodes, links, W, H, onKu, onEntity, selected, highlight }
     view = { k, x: cx - (cx - view.x) * r, y: cy - (cy - view.y) * r };
     apply();
   }
-  el.addEventListener("wheel", (ev) => { ev.preventDefault(); const p = toSvg(ev); zoomAt(Math.exp(-ev.deltaY * 0.0015), p.x, p.y); }, { passive: false });
+  // Đồ thị cao gần bằng khung nên cuộn thường để cuộn trang; Ctrl/⌘ + cuộn (hay chụm hai ngón trên touchpad, trình duyệt gửi kèm ctrlKey) mới phóng to.
+  el.addEventListener("wheel", (ev) => { if (!ev.ctrlKey && !ev.metaKey) return; ev.preventDefault(); const p = toSvg(ev); zoomAt(Math.exp(-ev.deltaY * 0.0015), p.x, p.y); }, { passive: false });
 
   let drag = null;
   el.addEventListener("pointerdown", (ev) => {
@@ -2364,6 +2493,14 @@ function graphCanvas({ nodes, links, W, H, onKu, onEntity, selected, highlight }
     h("button", { type: "button", class: "icon-btn", title: "Vừa khung (nháy đúp nền)", "aria-label": "Vừa khung", onclick: fit }, "⤢"));
   fit();
   const canvas = h("div", { class: "kg-canvas" }, el, tools);
+  // Khung đổi cỡ (kéo thanh chia, thu chat): viewBox theo px thật, cao = 0,65 rộng trong [320, 640]; chỉ fit lại, không dàn lực lại.
+  new ResizeObserver(() => {
+    const w = Math.round(canvas.clientWidth);
+    if (!w || w === W) return;
+    W = w; H = Math.round(Math.min(640, Math.max(320, w * 0.65)));
+    el.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    fit();
+  }).observe(canvas);
   canvas.has = (id) => pos.has(id);
   canvas.highlight = (id) => { pinned = id; select(id); focus(null); };
   return canvas;
@@ -2376,7 +2513,7 @@ async function knowledgeGraphView(main) {
   let allEntities = [];
   const chips = h("div", { class: "tool-perms" });
   const graphBox = h("div", { class: "card kg-graph" });
-  const hint = () => h("div", { class: "small muted" }, "Chọn một nút để xem chi tiết. Cuộn chuột để phóng to, kéo nền để di chuyển, kéo nút để sắp lại, nháy đúp nền để vừa khung.");
+  const hint = () => h("div", { class: "small muted" }, "Chọn một nút để xem chi tiết. Ctrl + cuộn chuột để phóng to, kéo nền để di chuyển, kéo nút để sắp lại, nháy đúp nền để vừa khung.");
   const detail = h("div", { class: "card kg-detail" }, hint());
   const list = h("div");
   let canvas = null, data = null;
@@ -2471,16 +2608,18 @@ async function knowledgeGraphView(main) {
     const shown = entity && !q.value.trim() ? data.nodes.filter((k) => k.entities.includes(entity)) : data.nodes;
     const title = q.value.trim() ? `Agent sẽ nạp ${data.nodes.length} tri thức cho câu hỏi này (xếp theo điểm truy xuất)`
       : entity ? `${shown.length} tri thức về ${entity}` : `${data.nodes.length} tri thức${withCandidates.checked ? " (gồm ứng viên)" : " đang hiệu lực"}`;
-    setKids(list, h("h3", {}, title), ...shown.slice(0, 50).map((k) => h("div", { class: "card kg-item", onclick: () => pickKu(k) },
-      h("div", { class: "row" }, kindBadge(k.kind), k.status !== "active" && badge(k.status),
-        k.score !== undefined && h("span", { class: "small muted" }, `điểm ${k.score}`), h("b", {}, k.title)),
-      h("div", { class: "small" }, k.content))));
+    const ordered = q.value.trim() ? shown : [...shown].sort((a, b) => (b.recorded_at || "").localeCompare(a.recorded_at || ""));
+    const open = (k) => { kuSel = k.id; canvas?.highlight(k.id); showKu(k); };
+    setKids(list, h("div", { class: "row spread kg-list-head" }, h("h3", {}, title), h("span", { class: "small muted" }, q.value.trim() ? "xếp theo điểm truy xuất" : "mới nhất trước")),
+      h("div", { class: "card ku-list-card" }, ...ordered.slice(0, 50).map((k) => kuRow(k, { reload: load, onOpen: open }))),
+      ordered.length > 50 && h("div", { class: "small muted" }, `Còn ${ordered.length - 50} tri thức nữa; xem đủ ở `,
+        h("a", { href: "#", onclick: (e) => { e.preventDefault(); go("knowledge", undefined, "ku"); } }, "tab Tri thức"), "."));
   }
   const search = guard(async (ev) => { ev.preventDefault(); entity = ""; store.set("kg:entity", null); await load(); });
   withCandidates.addEventListener("change", () => load());
   addKids(main, h("form", { class: "row", onsubmit: search }, q, h("button", { type: "submit" }, "Tra cứu"),
     h("label", { class: "small" }, withCandidates, " gồm ứng viên"), (q.value || entity) && h("button", { type: "button", class: "ghost", onclick: () => { q.value = ""; store.set("kg:q", null); setEntity(""); } }, "Xóa lọc")),
-    chips, h("div", { class: "kg-split" }, graphBox, detail), list);
+    chips, h("div", { class: "kg-wrap" }, h("div", { class: "kg-split" }, graphBox, detail)), list);
   await load();
 }
 
@@ -2556,8 +2695,8 @@ VIEWS.knowledge = (main) => {
   const btn = h("button", { type: "button", class: "ghost small-btn", "aria-expanded": "false", title: "Thêm tri thức (phím n)", onclick: () => (panel.firstChild ? close() : open()) }, "+ Thêm tri thức");
   openKuAdd = open;
   inboxBadge = h("span", { class: "pill warn tab-count hidden", "aria-label": "việc chờ duyệt" });
-  if (state.sub && state.sub !== "inbox") refreshInbox().catch(() => {});  // tab Chờ duyệt tự gọi khi tải
-  return subTabs(main, [["inbox", ["Chờ duyệt", inboxBadge], knowledgeInboxView], ["store", "Kho", knowledgeStoreView], ["graph", "Đồ thị", knowledgeGraphView],
+  if (state.sub !== "ku") refreshInbox().catch(() => {});  // tab Tri thức tự gọi khi tải
+  return subTabs(main, [["graph", "Đồ thị", knowledgeGraphView], ["ku", ["Tri thức", inboxBadge], knowledgeListView],
     ["compiled", "Runbook", compiledView], ["sources", "Nguồn", knowledgeSourcesView], isAdmin() && ["maintenance", "Bảo trì", knowledgeMaintenanceView]].filter(Boolean),
     { aside: btn, top: panel });
 };

@@ -55,7 +55,12 @@ Chỉ frontend.
 
 ### 3. Tổ chức lại tab (A)
 
-Tab con mới: `Chờ duyệt (n)` · `Kho` · `Đồ thị` · `Runbook` · `Nguồn` · `Bảo trì` (chỉ admin).
+> Đổi sau khi dùng thử (2026-11-30): tách Chờ duyệt và Kho làm người dùng phải lướt qua mọi đề xuất gộp mới tới ứng viên, trong khi cả hai
+> nơi đều duyệt được. Bản đang chạy: `Đồ thị` (mặc định) · `Tri thức (n)` · `Runbook` · `Nguồn` · `Bảo trì`. Tab Tri thức là một danh sách
+> cho mọi trạng thái (chip lọc, mặc định Ứng viên với admin), mâu thuẫn và đề xuất gộp thu vào dải "Cần quyết định" đóng sẵn ở đầu, đề xuất
+> gộp chỉ tải khi mở dải. Link cũ `units`, `inbox`, `store` chuyển về `ku`. Phần dưới giữ lại để thấy bản đầu.
+
+Tab con bản đầu: `Chờ duyệt (n)` · `Kho` · `Đồ thị` · `Runbook` · `Nguồn` · `Bảo trì` (chỉ admin).
 
 - **Chờ duyệt**: ứng viên, mâu thuẫn, đề xuất gộp, kết quả tổng hợp đang mở. Thứ tự: mâu thuẫn → đề xuất gộp → ứng viên.
   Người không phải admin thấy tab này ở dạng chỉ đọc: không có ô chọn, nút duyệt hay phím tắt duyệt.
@@ -75,7 +80,11 @@ Tab con mới: `Chờ duyệt (n)` · `Kho` · `Đồ thị` · `Runbook` · `Ng
 - API: `GET /api/ku` thêm `q` (LIKE trên title/content), `sort`, `offset`; giữ `LIMIT` theo trang. Đây là thay đổi `api.py` nhỏ, không đụng truy xuất.
 - Phím tắt trong Chờ duyệt: `j`/`k` di chuyển, `Enter` mở rộng, `a` chấp nhận, `x` loại, `e` sửa (giai đoạn 5). Không bắt phím khi đang gõ
   trong ô nhập. Luôn bật, không có chỗ bật/tắt; có dòng gợi ý phím ở cuối danh sách.
-- Thanh chọn hàng loạt giữ nguyên hành vi, chỉ hiện ở Chờ duyệt.
+- Thanh chọn hàng loạt giữ nguyên hành vi, chỉ hiện khi lọc Ứng viên.
+- Đã làm: dòng gọn dùng chung `kuRow` ở tab Tri thức và danh sách dưới đồ thị (mới nhất trước, trừ khi tra cứu thì theo điểm); phím chạy
+  khi danh sách đang trên trang. `GET /api/ku` nhận `q`, `sort`, `offset`, `limit` (≤500); `%` và `_` trong `q` là chữ thường.
+- Runbook (thêm theo góp ý): cây file kiểu GitHub (thư mục gập/mở nhớ theo trình duyệt, lọc theo tên, file đang xem tô đậm), nội dung
+  render markdown kèm nút xem thô; khung hẹp thì cây nằm trên. Lịch sử publish và golden task gập lại.
 
 ### 5. Duyệt tốt hơn (C)
 
@@ -92,6 +101,8 @@ Tab con mới: `Chờ duyệt (n)` · `Kho` · `Đồ thị` · `Runbook` · `Ng
 ### 6. Đồ thị co theo khung (D)
 
 - `ResizeObserver` trên `.kg-canvas`: W lấy theo độ rộng khung, H = clamp(0.65·W, 320, 640); chạy lại `fit()`, không chạy lại layout lực.
+- Đã làm thêm: zoom chỉ đổi vị trí, nút và chữ giữ cỡ thật (trước đây cả đồ thị co theo viewBox nên khung hẹp không đọc được tên);
+  cuộn chuột thường cuộn trang, Ctrl + cuộn mới phóng to; chi tiết nằm cạnh đồ thị chỉ khi khung ≥ 1080px.
 - `kg-split` dùng container query (`container-type: inline-size` trên khung màn) thay cho `@media (max-width: 900px)`. Khung hẹp thì chi tiết
   hiện thành ngăn kéo dưới đồ thị.
 - Danh sách 50 KU dưới đồ thị đổi thành nút chuyển chế độ "Đồ thị / Danh sách", danh sách dùng dòng gọn của giai đoạn 4.
@@ -118,6 +129,6 @@ Tab con mới: `Chờ duyệt (n)` · `Kho` · `Đồ thị` · `Runbook` · `Ng
 | 1. Nhãn và thành phần dùng chung | xong | |
 | 2. Tự bổ sung KU dễ dàng | xong | |
 | 3. Tổ chức lại tab | xong | |
-| 4. Danh sách KU gọn | chưa làm | |
+| 4. Danh sách KU gọn | xong (gộp với sửa giai đoạn 3) | |
 | 5. Sửa KU, xử lý mâu thuẫn | chưa làm | |
-| 6. Đồ thị co theo khung | chưa làm | |
+| 6. Đồ thị co theo khung | xong phần co khung và danh sách; còn nút chuyển Đồ thị/Danh sách | |

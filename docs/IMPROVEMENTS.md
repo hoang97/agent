@@ -587,7 +587,13 @@ Tham khảo web app của AWS DevOps Agent. Nguyên tắc: người dùng không
   "Lưu vào tri thức" trong chat dùng chung một form. Mỗi loại KU có lời giải thích và ví dụ. Form có ô "Áp dụng khi" và chip thực thể với gợi ý
   từ thực thể đã có. Trong lúc gõ, form hiện tri thức gần giống và đánh dấu "có thể trùng". Admin chọn được "Chấp nhận luôn".
   Chế độ "Viết tự do, để AI tách" gửi đoạn ghi chú qua đường tài liệu rồi hiện các KU tách được ngay dưới form.
-- **Tab tri thức theo việc:** mục Tri thức giờ có `Chờ duyệt (n)` · `Kho` · `Đồ thị` · `Runbook` · `Nguồn` · `Bảo trì`. Chờ duyệt (mặc định)
-  gom mâu thuẫn, đề xuất gộp, kết quả tổng hợp và ứng viên, badge đếm ứng viên cộng đề xuất gộp; người không phải admin xem ở dạng chỉ đọc.
-  Kho xem KU mọi trạng thái. Bảo trì (chỉ admin) có "Chạy học ngay", kiểm tra kho và tìm KU trùng. "Lịch sử" mở ngay dưới thẻ KU thay vì
-  ở đầu trang. Link cũ `knowledge/units` chuyển sang Chờ duyệt.
+- **Tab tri thức gọn hơn:** mục Tri thức mở vào `Đồ thị`, rồi `Tri thức (n)` · `Runbook` · `Nguồn` · `Bảo trì` (chỉ admin). Tab Tri thức
+  gộp duyệt và tra: chip trạng thái (Ứng viên kèm số), ô tìm, sắp xếp, mỗi KU một dòng mới nhất trước, bấm hoặc Enter để mở nội dung,
+  nguồn và lịch sử ngay dưới dòng, Chấp nhận/Loại ngay trên dòng, phím `j`/`k`/`a`/`x`, "Tải thêm". Mâu thuẫn và đề xuất gộp thu vào dải
+  "Cần quyết định" đóng sẵn, không còn đẩy ứng viên xuống dưới. Bảo trì có "Chạy học ngay", kiểm tra kho, tìm KU trùng.
+- **Đồ thị đọc được ở khung cạnh chat:** khung vẽ theo độ rộng thật, nút và chữ không co khi thu nhỏ, chi tiết xuống dưới khi khung hẹp,
+  danh sách dưới đồ thị là dòng gọn mới nhất trước. Lăn chuột cuộn trang; Ctrl + lăn để phóng to.
+- **Runbook dạng cây thư mục:** như GitHub, lọc theo tên file, nội dung hiện dạng định dạng (có nút xem thô); lịch sử publish và golden
+  task gập lại.
+- **Nút và khoảng cách:** nút có trạng thái hover, chữ đậm vừa; nút đứng sau ô nhập, tiêu đề mục sau hàng nút có khoảng cách; link ngoài
+  khung chat dùng màu accent (trước đây xanh mặc định, khó đọc ở giao diện tối).
