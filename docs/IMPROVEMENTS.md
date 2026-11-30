@@ -617,7 +617,7 @@ Tham khảo web app của AWS DevOps Agent. Nguyên tắc: người dùng không
 
 ## Đợt 55 — 2026-11-30: chuyển giao diện sáng/tối
 
-- **Nút giao diện** ở cuối thanh bên, hiện cả ở dạng dải biểu tượng. Bấm để xoay vòng Theo hệ thống → Sáng → Tối. Lựa chọn lưu trong trình duyệt,
+- **Nút giao diện** là icon nhỏ ở hàng tên người dùng, cạnh Đăng xuất. Bấm để xoay vòng Theo hệ thống → Sáng → Tối. Lựa chọn lưu trong trình duyệt,
   không gắn tài khoản, nên trang đăng nhập cũng theo. Các tab khác đổi theo ngay. `theme.js` nạp trong `<head>` và đặt `data-theme` trước
   lần vẽ đầu, nên trang không nháy màu (CSP chặn script inline). Bảng màu tối chuyển từ `@media (prefers-color-scheme)` sang
   `:root[data-theme="dark"]`. Có thêm `color-scheme`, nên thanh cuộn và ô nhập gốc cũng đổi màu theo.

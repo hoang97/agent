@@ -81,6 +81,8 @@ summary::-webkit-details-marker { display: none; }
 .activity summary .icon { width: 14px; height: 14px; transition: transform .15s; }
 details[open] > summary .icon { transform: rotate(90deg); }
 .user { display: flex; align-items: center; justify-content: space-between; font-size: 13px; padding: 8px 4px 0; border-top: 1px solid var(--line); }
+.user .theme-btn { width: 26px; height: 26px; margin-right: 4px; }
+.user .theme-btn .icon { width: 15px; height: 15px; }
 
 /* Chat luôn có mặt. Mở một màn thì chat thu thành cột trái, màn đó chiếm phần còn lại; chat-hidden giấu hẳn chat. */
 .chatpane, .workpane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
