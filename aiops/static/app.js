@@ -2350,17 +2350,17 @@ async function policyView(main) {
 
 // Bố cục lực (đẩy nhau, kéo theo cạnh, hút nhẹ về tâm, chống chồng); đủ cho vài trăm nút, không cần thư viện.
 // Khởi tạo theo góc vàng để cùng dữ liệu luôn cho cùng bố cục.
-function forceLayout(nodes, links, W, H) {
+// Mô phỏng lực kiểu Obsidian: tick(alpha) chạy một bước, alpha (0..1) là "nhiệt độ"; nút có n.fixed thì đứng yên (đang bị kéo).
+// Lực đẩy giảm theo 1/d² (1/d thổi đồ thị 106 nút rộng ~3000 đơn vị), cạnh tới thực thể dài theo số KU nối vào để vòng quanh thực thể lớn
+// đủ chỗ, và một bước tách nút chạm nhau (tổng bán kính + GAP).
+function forceSim(nodes, links, W, H) {
   const idx = new Map(nodes.map((n, i) => [n.id, i]));
-  // Nút và chữ không co theo zoom, nên hai nút trùng chỗ thì phóng to cũng không tách ra: dàn theo cỡ thật, khoảng cách tối thiểu
-  // giữa hai nút là tổng bán kính + GAP, và cạnh tới thực thể dài ra theo số KU nối vào nó để vòng quanh thực thể lớn đủ chỗ.
-  const GAP = 26;
+  const GAP = 14;
   const deg = new Array(nodes.length).fill(0);
   const L = links.map((l) => [idx.get(l.source), idx.get(l.target)]).filter(([a, b]) => a !== undefined && b !== undefined);
   for (const [a, b] of L) { deg[a]++; deg[b]++; }
-  const rest = ([a, b]) => 54 + 8 * Math.sqrt(Math.max(deg[a], deg[b]));
-  const spread = 22 * Math.sqrt(nodes.length);
-  nodes.forEach((n, i) => { const a = i * 2.39996, r = spread * Math.sqrt((i + 1) / nodes.length); n.x = W / 2 + Math.cos(a) * r; n.y = H / 2 + Math.sin(a) * r; });
+  const rest = ([a, b]) => 40 + 7 * Math.sqrt(Math.max(deg[a], deg[b]));
+  const move = (n, dx, dy) => { if (!n.fixed) { n.x += dx; n.y += dy; } };
   const separate = (strength) => {
     for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
       let dx = nodes[i].x - nodes[j].x, dy = nodes[i].y - nodes[j].y;
@@ -2368,19 +2368,16 @@ function forceLayout(nodes, links, W, H) {
       const d = Math.sqrt(dx * dx + dy * dy), min = nodes[i].r + nodes[j].r + GAP;
       if (d >= min) continue;
       const push = ((min - d) / d) * 0.5 * strength;
-      nodes[i].x += dx * push; nodes[i].y += dy * push; nodes[j].x -= dx * push; nodes[j].y -= dy * push;
+      move(nodes[i], dx * push, dy * push); move(nodes[j], -dx * push, -dy * push);
     }
   };
-  const N = 320;
-  for (let it = 0; it < N; it++) {
-    const t = 1 - it / N;
+  function tick(alpha) {
     const fx = new Float64Array(nodes.length), fy = new Float64Array(nodes.length);
     for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
       let dx = nodes[i].x - nodes[j].x, dy = nodes[i].y - nodes[j].y;
       if (!dx && !dy) { dx = 0.5; dy = 0.5; }
-      // Lực đẩy giảm theo 1/d²: đủ tách cụm gần, không thổi cả đồ thị rộng ra hàng nghìn px như 1/d (đo trên 106 nút: ~3000px → ~750px).
       const d2 = Math.max(dx * dx + dy * dy, 25);
-      const f = (nodes[i].entity || nodes[j].entity ? 60000 : 30000) / (d2 * Math.sqrt(d2));
+      const f = (nodes[i].entity || nodes[j].entity ? 40000 : 20000) / (d2 * Math.sqrt(d2));
       fx[i] += dx * f; fy[i] += dy * f; fx[j] -= dx * f; fy[j] -= dy * f;
     }
     for (const e of L) {
@@ -2389,11 +2386,20 @@ function forceLayout(nodes, links, W, H) {
     }
     nodes.forEach((n, i) => {
       fx[i] += (W / 2 - n.x) * 0.06; fy[i] += (H / 2 - n.y) * 0.06;
-      n.x += Math.max(-25, Math.min(25, fx[i])) * t; n.y += Math.max(-25, Math.min(25, fy[i])) * t;
+      move(n, Math.max(-25, Math.min(25, fx[i])) * alpha, Math.max(-25, Math.min(25, fy[i])) * alpha);
     });
     separate(0.7);
   }
-  for (let it = 0; it < 40; it++) separate(1);  // dứt điểm chồng lấn còn sót sau khi lực đã nguội
+  return { tick, separate };
+}
+
+function forceLayout(nodes, links, W, H) {
+  const spread = 20 * Math.sqrt(nodes.length);
+  nodes.forEach((n, i) => { const a = i * 2.39996, r = spread * Math.sqrt((i + 1) / nodes.length); n.x = W / 2 + Math.cos(a) * r; n.y = H / 2 + Math.sin(a) * r; });
+  const sim = forceSim(nodes, links, W, H), N = 320;
+  for (let it = 0; it < N; it++) sim.tick(1 - it / N);
+  for (let it = 0; it < 40; it++) sim.separate(1);  // dứt điểm chồng lấn còn sót sau khi lực đã nguội
+  return sim;
 }
 
 // Gợi ý gộp: tên giống nhau khi bỏ dấu câu, hoặc tên này chứa tên kia (đủ dài để không bắt nhầm).
@@ -2404,99 +2410,104 @@ function similarEntities(name, all) {
   return all.filter((e) => e !== name && !e.startsWith("tool:")).filter((e) => { const o = bare(e); return o === b || (Math.min(o.length, b.length) >= 4 && (o.includes(b) || b.includes(o))); });
 }
 
-function graphCanvas({ nodes, links, W, H, onKu, onEntity, selected, highlight }) {
-  // W×H là khung lúc dàn lực; vẽ thì viewBox theo đúng độ rộng khung chứa để chữ giữ cỡ thật khi khung hẹp (xem resize bên dưới).
+// Đồ thị kiểu graph view của Obsidian: chấm tròn phẳng (thực thể xám, KU theo màu loại, ứng viên là vòng rỗng), cạnh mảnh, tên nằm dưới nút
+// và hiện dần khi phóng to. Zoom ngữ nghĩa: vị trí giãn theo k, nút to chậm hơn (căn bậc hai của mức phóng so với lúc vừa khung), chữ giữ cỡ
+// trên màn hình; tên chỉ hiện khi không đè tên khác. Rê chuột làm nổi nút cùng các cạnh và nút nối liền; kéo một nút thì mô phỏng chạy lại
+// để các nút nối với nó đi theo.
+function graphCanvas({ nodes, links, W, H, sim, onKu, onEntity, selected, highlight }) {
   const pos = new Map(nodes.map((n) => [n.id, n]));
   const adj = new Map(nodes.map((n) => [n.id, new Set([n.id])]));
   for (const l of links) { adj.get(l.source)?.add(l.target); adj.get(l.target)?.add(l.source); }
   let view = { k: 1, x: 0, y: 0 };
-  const layer = svg("g", {});
   const linkEls = links.map((l) => { const a = pos.get(l.source), b = pos.get(l.target); return a && b ? { l, el: svg("line", { class: "kg-link " + l.rel }) } : null; }).filter(Boolean);
-  const nodeEls = new Map(), shapes = new Map(), texts = new Map();
+  const nodeEls = new Map(), dots = new Map(), texts = new Map();
   for (const n of nodes) {
-    const g = svg("g", { class: n.entity ? "kg-ent" : "kg-node", tabindex: 0, role: "button",
-      "aria-label": n.entity ? "Thực thể " + n.entity : n.ku.title });
-    n.label = n.entity ? (n.entity.length > 28 ? n.entity.slice(0, 27) + "…" : n.entity) : (n.ku.title.length > 30 ? n.ku.title.slice(0, 29) + "…" : n.ku.title);
-    const shape = n.entity ? svg("rect", { rx: 2.5 }) : svg("circle", { class: `kg-ku ${KIND_CLASS[n.ku.kind]}${n.ku.status !== "active" ? " cand" : ""}` });
-    const text = svg("text", { class: "kg-label" + (n.entity ? " kg-ent-label" : " kg-ku-label") }, n.label);
-    addKids(g, shape, svg("title", {}, n.entity ? `${n.entity} · ${n.deg} tri thức` : n.ku.title));
-    nodeEls.set(n.id, g); shapes.set(n.id, shape); texts.set(n.id, text);
+    const g = svg("g", { class: n.entity ? "kg-ent" : "kg-node", tabindex: 0, role: "button", "aria-label": n.entity ? "Thực thể " + n.entity : n.ku.title });
+    n.label = n.entity ? (n.entity.length > 28 ? n.entity.slice(0, 27) + "…" : n.entity) : (n.ku.title.length > 32 ? n.ku.title.slice(0, 31) + "…" : n.ku.title);
+    const dot = svg("circle", { class: n.entity ? "kg-dot kg-entdot" : `kg-dot kg-ku ${KIND_CLASS[n.ku.kind] || ""}${n.ku.status !== "active" ? " cand" : ""}` });
+    addKids(g, dot, svg("title", {}, n.entity ? `${n.entity} · ${n.deg} tri thức` : n.ku.title));
+    nodeEls.set(n.id, g); dots.set(n.id, dot);
+    texts.set(n.id, svg("text", { class: "kg-label" + (n.entity ? " kg-ent-label" : ""), "text-anchor": "middle" }, n.label));
   }
-  // Tên nằm ở lớp riêng trên cùng để nút không vẽ đè lên chữ.
-  addKids(layer, ...linkEls.map((x) => x.el), ...nodeEls.values(), svg("g", { class: "kg-labels" }, ...texts.values()));
-  const el = svg("svg", { class: "kg-svg", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Đồ thị tri thức, Ctrl + cuộn để phóng to, kéo để di chuyển" }, layer);
+  // Tên ở lớp riêng trên cùng để nút không vẽ đè lên chữ.
+  const el = svg("svg", { class: "kg-svg", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Đồ thị tri thức, Ctrl + cuộn để phóng to, kéo để di chuyển" },
+    svg("g", {}, ...linkEls.map((x) => x.el)), svg("g", {}, ...nodeEls.values()), svg("g", { class: "kg-labels" }, ...texts.values()));
 
-  // Zoom ngữ nghĩa: vị trí giãn theo k; nút to lên chậm hơn nhiều (căn bậc ~1/3 của mức phóng so với lúc vừa khung); chữ giữ cỡ trên màn
-  // hình. Tên chỉ hiện khi có chỗ, xếp theo ưu tiên (xem placeLabels), nên không bao giờ đè lên nhau.
-  let baseK = 1, size = null, hoverId = null, raf = 0;
+  let baseK = 1, size = 1, hoverId = null, focusId = null, raf = 0;
   const sx = (x) => x * view.k + view.x, sy = (y) => y * view.k + view.y;
-  const scale = () => Math.max(0.6, Math.min(1.8, Math.pow(view.k / baseK, 0.35)));
-  const placeLinks = (only) => linkEls.forEach(({ l, el: line }) => {
-    if (only && l.source !== only && l.target !== only) return;
-    const a = pos.get(l.source), b = pos.get(l.target);
-    line.setAttribute("x1", sx(a.x)); line.setAttribute("y1", sy(a.y)); line.setAttribute("x2", sx(b.x)); line.setAttribute("y2", sy(b.y));
-  });
-  const placeNode = (n) => {
-    const x = sx(n.x), y = sy(n.y), t = texts.get(n.id);
-    nodeEls.get(n.id).setAttribute("transform", `translate(${x},${y})`);
-    t.setAttribute("x", x + n.r * (size || 1) + 4); t.setAttribute("y", y + 4);
-  };
-  const resize = () => {
-    const s = Math.round(scale() * 50) / 50;
-    if (s === size) return;
-    size = s;
-    for (const n of nodes) {
-      const r = n.r * s, sh = shapes.get(n.id);
-      if (n.entity) { sh.setAttribute("x", -r); sh.setAttribute("y", -r); sh.setAttribute("width", 2 * r); sh.setAttribute("height", 2 * r); }
-      else sh.setAttribute("r", r);
-    }
-  };
-  // Đặt tên tham lam: ưu tiên nút đang rê/chọn, rồi nút kề nút đang chọn, thực thể nhiều KU, KU được dùng nhiều. Tên KU chỉ xét khi đã phóng
-  // ≥ 1,8 lần (hoặc nút kề/đang chọn). Một tên chỉ hiện khi khung của nó không đè tên đã đặt hay một nút khác (trừ thực thể lớn).
-  const LH = 15, CW = { ent: 6.6, ku: 6.1 };  // cao dòng và bề rộng trung bình một ký tự ở cỡ chữ trong CSS
-  function placeLabels() {
+  const rOf = (n) => n.r * size;
+  function draw() {
     raf = 0;
-    const z = view.k / baseK, placed = [], blocks = [];
-    const hit = (b, list) => list.some((o) => o[0] < b[2] && b[0] < o[2] && o[1] < b[3] && b[1] < o[3]);
-    const cand = [];
+    size = Math.max(0.7, Math.min(2.2, Math.sqrt(view.k / baseK)));
+    for (const { l, el: line } of linkEls) {
+      const a = pos.get(l.source), b = pos.get(l.target);
+      line.setAttribute("x1", sx(a.x)); line.setAttribute("y1", sy(a.y)); line.setAttribute("x2", sx(b.x)); line.setAttribute("y2", sy(b.y));
+    }
     for (const n of nodes) {
-      const x = sx(n.x), y = sy(n.y), r = n.r * size, g = nodeEls.get(n.id);
-      texts.get(n.id).classList.remove("on");
-      if (x < -200 || x > W + 10 || y < -10 || y > H + 10) continue;
-      blocks.push([x - r, y - r, x + r, y + r, n.id]);
+      nodeEls.get(n.id).setAttribute("transform", `translate(${sx(n.x)},${sy(n.y)})`);
+      dots.get(n.id).setAttribute("r", rOf(n));
+    }
+    placeLabels();
+  }
+  const redraw = () => { if (!raf) raf = requestAnimationFrame(draw); };
+  // Tên dưới nút. Độ hiện theo mức phóng z so với lúc vừa khung: thực thể từ 6 KU luôn hiện, thực thể khác hiện dần từ z 1,3 tới 1,8, KU từ
+  // 1,8 tới 2,5. Đặt tham lam theo ưu tiên (đang rê/chọn → nối với nút đang xem → thực thể nhiều KU → KU dùng nhiều); tên đè tên đã đặt thì
+  // ẩn, trừ nút đang rê hay đang chọn.
+  const CW = { ent: 6.4, ku: 5.9 };  // bề rộng trung bình một ký tự ở cỡ chữ trong CSS
+  const ramp = (z, a, b) => Math.max(0, Math.min(1, (z - a) / (b - a)));
+  function placeLabels() {
+    const z = view.k / baseK, placed = [], cand = [];
+    const hit = (b) => placed.some((o) => o[0] < b[2] && b[0] < o[2] && o[1] < b[3] && b[1] < o[3]);
+    for (const n of nodes) {
+      const t = texts.get(n.id), x = sx(n.x), y = sy(n.y) + rOf(n) + 12;
+      t.setAttribute("x", x); t.setAttribute("y", y);
+      t.classList.remove("on");
+      if (x < -150 || x > W + 150 || y < -10 || y > H + 20) continue;
+      const g = nodeEls.get(n.id);
       const hot = n.id === hoverId || g.classList.contains("sel") ? 2 : focusId && g.classList.contains("near") ? 1 : 0;
-      if (!n.entity && !hot && !n.pin && z < 1.8) continue;
-      cand.push({ n, g, x, y, r, p: hot * 1e6 + (n.pin ? 5e5 : 0) + (n.entity ? 1e4 + n.deg * 100 : (n.ku.helpful_cnt || 0)) });
+      const o = hot || n.pin ? 1 : n.entity ? (n.deg >= 6 ? 1 : ramp(z, 1.3, 1.8)) : ramp(z, 1.8, 2.5);
+      if (o <= 0) continue;
+      const w = n.label.length * (n.entity ? CW.ent : CW.ku);
+      cand.push({ n, t, o, box: [x - w / 2, y - 10, x + w / 2, y + 3], p: hot * 1e6 + (n.pin ? 5e5 : 0) + (n.entity ? 1e4 + n.deg * 100 : (n.ku.helpful_cnt || 0)) });
     }
     cand.sort((a, b) => b.p - a.p);
     for (const c of cand) {
-      const x0 = c.x + c.r + 3, b = [x0, c.y - LH / 2, x0 + c.n.label.length * (c.n.entity ? CW.ent : CW.ku), c.y + LH / 2];
-      const forced = c.p >= 2e6, hub = c.n.entity && c.n.deg >= 6;  // thực thể lớn thường nằm giữa cụm, được đè lên nút nhưng không đè tên
-      if (!forced && (hit(b, placed) || (!hub && hit(b, blocks.filter((o) => o[4] !== c.n.id))))) continue;
-      placed.push(b); texts.get(c.n.id).classList.add("on");
+      if (c.p < 2e6 && hit(c.box)) continue;
+      placed.push(c.box);
+      c.t.classList.add("on");
+      c.t.style.opacity = c.o;
     }
   }
-  const labelsSoon = () => { if (!raf) raf = requestAnimationFrame(placeLabels); };
-  const apply = () => { resize(); nodes.forEach(placeNode); placeLinks(); labelsSoon(); };
 
   function fit() {
     if (!nodes.length) return;
-    const xs = nodes.map((n) => n.x), ys = nodes.map((n) => n.y);
-    const P = 24, LABEL = 110;  // đệm và chỗ cho tên ở mép phải, px màn hình (chữ không co theo zoom)
+    const xs = nodes.map((n) => n.x), ys = nodes.map((n) => n.y), P = 30;
     const x0 = Math.min(...xs), y0 = Math.min(...ys), dx = Math.max(...xs) - x0 || 1, dy = Math.max(...ys) - y0 || 1;
-    const k = Math.min(2, (W - 2 * P - LABEL) / dx, (H - 2 * P) / dy);
-    view = { k, x: P + (W - 2 * P - LABEL - dx * k) / 2 - x0 * k, y: P + (H - 2 * P - dy * k) / 2 - y0 * k };
-    baseK = k; size = null;
-    apply();
+    const k = Math.min(2, (W - 2 * P) / dx, (H - 2 * P - 16) / dy);
+    view = { k, x: P + (W - 2 * P - dx * k) / 2 - x0 * k, y: P + (H - 2 * P - 16 - dy * k) / 2 - y0 * k };
+    baseK = k;
+    redraw();
   }
   const toSvg = (ev) => { const p = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(el.getScreenCTM().inverse()); return { x: p.x, y: p.y }; };
   function zoomAt(factor, cx = W / 2, cy = H / 2) {
-    const k = Math.max(0.1, Math.min(8, view.k * factor)), r = k / view.k;
+    const k = Math.max(baseK * 0.4, Math.min(baseK * 8, view.k * factor)), r = k / view.k;
     view = { k, x: cx - (cx - view.x) * r, y: cy - (cy - view.y) * r };
-    apply();
+    redraw();
   }
   // Đồ thị cao gần bằng khung nên cuộn thường để cuộn trang; Ctrl/⌘ + cuộn (hay chụm hai ngón trên touchpad, trình duyệt gửi kèm ctrlKey) mới phóng to.
   el.addEventListener("wheel", (ev) => { if (!ev.ctrlKey && !ev.metaKey) return; ev.preventDefault(); const p = toSvg(ev); zoomAt(Math.exp(-ev.deltaY * 0.0015), p.x, p.y); }, { passive: false });
+
+  // Mô phỏng sống: kéo nút thì hâm nóng lại (alpha ≥ 0,2 khi đang kéo), thả thì nguội dần tới khi đứng yên.
+  let alpha = 0, simRaf = 0;
+  const run = () => {
+    simRaf = 0;
+    if (!sim) return;
+    sim.tick(alpha);
+    alpha *= drag?.id ? 1 : 0.94;
+    draw();
+    if (alpha > 0.01 || drag?.id) simRaf = requestAnimationFrame(run);
+  };
+  const heat = (a) => { alpha = Math.max(alpha, a); if (!simRaf) simRaf = requestAnimationFrame(run); };
 
   let drag = null;
   el.addEventListener("pointerdown", (ev) => {
@@ -2513,35 +2524,38 @@ function graphCanvas({ nodes, links, W, H, onKu, onEntity, selected, highlight }
     if (!drag.moved) return;
     if (drag.id) {
       const n = pos.get(drag.id);
-      n.x = drag.n.x + dx / view.k; n.y = drag.n.y + dy / view.k;
-      placeNode(n); placeLinks(drag.id); labelsSoon();
+      n.fixed = true; n.x = drag.n.x + dx / view.k; n.y = drag.n.y + dy / view.k;
+      if (!hoverId) focus(drag.id);
+      heat(0.2);
     } else {
-      view = { ...view, x: drag.view.x + dx, y: drag.view.y + dy }; apply();
+      view = { ...view, x: drag.view.x + dx, y: drag.view.y + dy }; redraw();
     }
   });
-  const end = () => {
+  const end = (ev) => {
     if (drag && !drag.moved && drag.id) {
       const n = pos.get(drag.id);
       select(drag.id);
       n.entity ? onEntity(n.entity) : onKu(n.ku);
     }
+    if (drag?.id) { pos.get(drag.id).fixed = false; heat(0.15); }
     drag = null; el.classList.remove("dragging-node", "panning");
+    if (ev && !ev.target.closest?.(".kg-node, .kg-ent")) focus(null);
   };
   el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
   el.addEventListener("dblclick", (ev) => { if (!ev.target.closest(".kg-node, .kg-ent")) fit(); });
 
-  // Rê chuột lên một nút: làm mờ phần không nối với nó để thấy cụm liên quan; rời chuột thì về nút đang chọn (highlight).
-  let pinned = highlight || null, focusId = null;
-  const focus = (id) => {
+  // Rê chuột lên một nút: nút, các cạnh và nút nối liền nổi lên, phần còn lại mờ đi; rời chuột thì về nút đang chọn (highlight).
+  let pinned = highlight || null;
+  function focus(id) {
     hoverId = id || null;
     id = id || pinned;
     focusId = id;
-    labelsSoon();
     const near = id ? adj.get(id) : null;
     el.classList.toggle("focus", !!near);
-    nodeEls.forEach((g, nid) => { const on = !!near && near.has(nid); g.classList.toggle("near", on); texts.get(nid).classList.toggle("near", on); });
+    nodeEls.forEach((g, nid) => { const on = !!near && near.has(nid); g.classList.toggle("near", on); g.classList.toggle("hover", nid === hoverId); texts.get(nid).classList.toggle("near", on); });
     linkEls.forEach(({ l, el: line }) => line.classList.toggle("near", !!near && (l.source === id || l.target === id)));
-  };
+    redraw();
+  }
   function select(id) { nodeEls.forEach((g, nid) => g.classList.toggle("sel", nid === id)); }
   nodeEls.forEach((g, id) => {
     g.addEventListener("pointerenter", () => !drag && focus(id));
@@ -2648,18 +2662,18 @@ async function knowledgeGraphView(main) {
     const deg = new Map();
     for (const k of data.nodes) for (const e of k.entities) deg.set(e, (deg.get(e) || 0) + 1);
     // Thực thể chỉ có một tri thức không giúp thấy liên hệ, trừ khi đang lọc theo nó.
-    const ents = [...deg].filter(([e, n]) => n >= 2 || e === entity).map(([e, n]) => ({ id: "e:" + e, entity: e, deg: n, r: 6 + Math.min(6, n * 0.6) }));
+    const ents = [...deg].filter(([e, n]) => n >= 2 || e === entity).map(([e, n]) => ({ id: "e:" + e, entity: e, deg: n, r: 4.5 + Math.min(6, Math.sqrt(n) * 1.4) }));
     const entSet = new Set(ents.map((e) => e.entity));
     const top = new Set(data.nodes.filter((k) => k.score !== undefined).slice(0, 5).map((k) => k.id));
     const nodes = [...ents, ...data.nodes.map((k) => ({ id: k.id, ku: k, pin: top.has(k.id),
-      r: k.score !== undefined ? 6 + Math.min(6, k.score * 8) : 6 + Math.min(5, Math.sqrt(k.helpful_cnt || 0) * 1.5) }))];
+      r: k.score !== undefined ? 3.5 + Math.min(4, k.score * 6) : 3.5 + Math.min(3, Math.sqrt(k.helpful_cnt || 0) * 0.8) }))];
     const links = [...data.nodes.flatMap((k) => k.entities.filter((e) => entSet.has(e)).map((e) => ({ source: k.id, target: "e:" + e, rel: "entity" }))),
       ...data.edges.map((e) => ({ source: e.src, target: e.dst, rel: e.rel }))];
     if (!data.nodes.length) return setKids(graphBox, h("div", { class: "muted" }, "Không có tri thức nào khớp."));
-    forceLayout(nodes, links, W, H);
+    const sim = forceLayout(nodes, links, W, H);
     setKids(graphBox, h("div", { class: "chart-legend" }, Object.entries(KIND_LABEL).map(([k, l]) => h("span", {}, h("span", { class: `sw ${KIND_CLASS[k]}` }), l)),
-      h("span", {}, h("span", { class: "sw ent-sw" }), "thực thể"), h("span", { class: "small muted" }, "nét đứt: gộp từ · nét màu: cùng chủ đề · đỏ: mâu thuẫn · viền rỗng: ứng viên · phóng to để xem tên")),
-      canvas = graphCanvas({ nodes, links, W, H, onKu: pickKu, onEntity: pickEntity,
+      h("span", {}, h("span", { class: "sw ent-sw" }), "thực thể"), h("span", { class: "small muted" }, "nét đứt: gộp từ · nét màu: cùng chủ đề · đỏ: mâu thuẫn · vòng rỗng: ứng viên · rê chuột để thấy phần nối liền · kéo nút để sắp lại")),
+      canvas = graphCanvas({ nodes, links, W, H, sim, onKu: pickKu, onEntity: pickEntity,
         selected: entity ? "e:" + entity : null, highlight: entity ? "e:" + entity : null }));
   }
 

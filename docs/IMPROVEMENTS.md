@@ -591,11 +591,11 @@ Tham khảo web app của AWS DevOps Agent. Nguyên tắc: người dùng không
   gộp duyệt và tra: chip trạng thái (Ứng viên kèm số), ô tìm, sắp xếp, mỗi KU một dòng mới nhất trước, bấm hoặc Enter để mở nội dung,
   nguồn và lịch sử ngay dưới dòng, Chấp nhận/Loại ngay trên dòng, phím `j`/`k`/`a`/`x`, "Tải thêm". Mâu thuẫn và đề xuất gộp thu vào dải
   "Cần quyết định" đóng sẵn, không còn đẩy ứng viên xuống dưới. Bảo trì có "Chạy học ngay", kiểm tra kho, tìm KU trùng.
-- **Đồ thị gọn và đọc được khi phóng to:** zoom ngữ nghĩa: vị trí giãn theo zoom, nút to lên chậm (mũ 0,35), chữ giữ 12px trên màn hình
-  và nằm ở lớp trên cùng; tên chỉ hiện khi có chỗ, đặt tham lam theo ưu tiên (đang rê/chọn → kề nút đang chọn → thực thể nhiều KU → KU
-  được dùng nhiều), nên không đè nhau; danh sách dưới đồ thị là dòng gọn mới nhất trước. Lăn chuột cuộn trang; Ctrl + lăn hay nút + để phóng to. Dàn lực mới: lực đẩy giảm theo 1/d², cạnh tới thực thể dài theo số KU nối
+- **Đồ thị kiểu Obsidian:** chấm tròn phẳng (thực thể xám, KU theo màu loại, ứng viên vòng rỗng), cạnh mảnh mờ, tên nằm dưới nút và hiện
+  dần khi phóng to (thực thể từ 6 KU luôn hiện); rê chuột thì cạnh và nút nối liền đổi màu nhấn, phần còn lại mờ đi; kéo một nút thì mô
+  phỏng lực chạy lại, các nút nối với nó đi theo rồi lắng xuống. Zoom ngữ nghĩa: vị trí giãn theo zoom, nút to theo căn bậc hai, chữ giữ
+  cỡ trên màn hình; tên đè tên khác thì ẩn. Bấm nút vẫn mở chi tiết nổi. Danh sách dưới đồ thị là dòng gọn mới nhất trước. Lăn chuột cuộn trang; Ctrl + lăn hay nút + để phóng to. Dàn lực mới: lực đẩy giảm theo 1/d², cạnh tới thực thể dài theo số KU nối
   vào, bước tách nút chồng nhau (đo trên 106 nút: 0 cặp chồng, đồ thị ~750 đơn vị thay vì ~3000 nên vừa khung không còn thu nút tí hon).
-  Tên KU được xét từ ×1,8 so với lúc vừa khung; rê chuột luôn thấy tên.
   Khung chưa tới 1080px thì chi tiết nổi ở góc phải đồ thị (có nút đóng), chỉ xuống dưới khi khung dưới 560px.
 - **Runbook dạng cây thư mục:** như GitHub, lọc theo tên file, nội dung hiện dạng định dạng (có nút xem thô); lịch sử publish và golden
   task gập lại.
