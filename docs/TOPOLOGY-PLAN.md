@@ -161,6 +161,75 @@ Tìm thực thể bất kỳ, xem đồ thị quanh nó tại một thời đi�
 
 Thứ tự: B1 → B2 → B3, mỗi việc một commit. Đo lại sau B1: tỉ lệ sự cố gắn được thực thể (hiện 32/59).
 
+## Giai đoạn E. Tầng ứng dụng từ trace (kế hoạch, chốt 2026-11-30)
+
+Topology đang dừng ở pod. Để trả lời "node hay volume này hỏng thì route, service nào chết" và "service này lỗi vì service nào nó gọi",
+cần cạnh ngang service → service và cạnh dọc service → workload → pod.
+
+**Các bên làm thế nào:** AWS Application Signals và Application Map dựng cạnh từ trace OpenTelemetry. Datadog dùng trace APM, thêm eBPF (USM)
+cho service chưa instrument. Dynatrace Smartscape nối topology ngang (service) với topology dọc (process → host). Grafana Tempo sinh metric
+`traces_service_graph_*` từ trace. Các bên đều suy cạnh ngang từ trace hoặc lưu lượng, không khai tay, và gắn RED lên từng cạnh.
+
+**Hiện trạng cụm devtest (đọc ngày 2026-11-30):**
+- Tempo 2.10.8 nhận khoảng 228 span/s và giữ 7 ngày, nhưng chưa bật `metrics_generator`.
+- Có sidecar OTel Collector trên 6 deployment `cmp-backend` và trên `cmp-billing-webhook-server`. Resource đã gắn `k8s.namespace.name`, `k8s.pod.name`, `k8s.node.name`.
+- Envoy Gateway có metric theo HTTPRoute.
+- Chưa có mesh, eBPF hay OTel Operator.
+- Billing (lotus), document-v2, landing-page-be và keycloak chưa có trace.
+
+**Đã chốt:** làm P1 và P2. Chưa làm: mở rộng instrument (OTel Operator), eBPF (Beyla/OBI), service mesh.
+
+### P1. Service graph trên Tempo (cấu hình cụm, người vận hành chạy)
+
+- Bật processor `service-graphs` và `span-metrics`, remote-write vào Prometheus hiện có. Prometheus cần bật `enableRemoteWriteReceiver`.
+- **Nhãn service graph:** thêm dimension `k8s.namespace.name` với tiền tố client/server.
+- **Nút ảo:** span client không ghép được span server (DB, Redis, service chưa instrument, API ngoài) thành nút ảo. Tên nút lấy từ
+  `peer.service`, `server.address`, `net.peer.name`, `db.system`, `messaging.system`, theo thứ tự đó. `server.address` đứng trước để nút ảo
+  mang DNS của Service k8s.
+- **Cardinality:** span-metrics bỏ `span_name`; `max_active_series` 20000. Prometheus hiện có khoảng 454k series.
+- **Quyền:** aiops đọc API Tempo qua `kubectl get --raw …/services/tempo:3200/proxy/…`. Role riêng chỉ cấp `get` trên `services/proxy` với `resourceNames: ["tempo:3200"]`.
+  aiops vẫn coi `services/proxy` là nhạy cảm (`k8s_rbac.SENSITIVE`) và không tự cấp.
+- Tuỳ chọn: thêm PVC cho Tempo; hiện trace mất khi pod restart.
+
+### P2. Tầng ứng dụng trong `topology.py`
+
+| Kiểu thực thể | Khoá | Nguồn |
+|---|---|---|
+| `app.route` | `app.route:<kết nối>/<ns>/<httproute>` | `get httproute` (hostnames, backendRefs) |
+| `k8s.service` | `k8s.service:<kết nối>/<ns>/<tên>` | `get svc` (selector) |
+| `k8s.workload` | `k8s.workload:<kết nối>/<ns>/<kind>/<tên>` | `get deploy,sts` (nhãn của pod template) |
+| `app.service` | `app.service:<ns>/<service.name>` | nút thật của service graph |
+| `app.peer` | `app.peer:<tên nút ảo>` | nút ảo của service graph (DB, cache, API ngoài) |
+
+| Cạnh | Cách có | `how` |
+|---|---|---|
+| `app.route` → `k8s.service` (`routes_to`) | `backendRefs` của HTTPRoute | `api` |
+| `k8s.service` → `k8s.workload` (`selects`) | selector khớp nhãn pod template | `api` |
+| pod → `k8s.workload` (`member_of`) | ownerRef của pod (ReplicaSet → Deployment) | `api` |
+| `app.service` → `app.service` / `app.peer` (`calls`) | `increase(traces_service_graph_request_total[6h]) > 0` | `trace` |
+| `app.peer` → `k8s.service` (`resolves_to`) | tên nút ảo là DNS của Service (`<svc>.<ns>[.svc…]`) | `api` |
+| `app.service` → `k8s.workload` (`runs_as`) | chờ xem dữ liệu Tempo (mục Còn mở) | |
+
+- **Mức tin:** cạnh `calls` tin cậy khi lần quét gần nhất thấy có lưu lượng và cách `t` không quá chu kỳ quét + 1 giờ. Lệnh `verify` là truy vấn
+  Prometheus tại `t` (`increase(...[15m] @ t)`), agent chạy qua `prome_devtest.query`. Prometheus giữ 30 ngày, nên dựng lại được cạnh lúc cảnh báo bắn.
+- **Hướng đi:** `calls` là phụ thuộc xuôi, như `uses`. Nghi gây lỗi đi theo callee; khoanh vùng ảnh hưởng đi ngược lên tới caller và route.
+  Đi từ node lên: pod → workload → service k8s → route, và workload → app.service → caller.
+- **Dùng ở:**
+  - `neighbors`: thêm chiều lên, có giới hạn.
+  - Đồ thị trang sự cố: thêm tầng "Ứng dụng" trên tầng Pod.
+  - `blast`: đếm thêm route và service.
+  - Ánh xạ cảnh báo có nhãn `service`, `job` hoặc `namespace` + `deployment` vào thực thể ứng dụng.
+- RED trên từng cạnh chưa hiện ở đồ thị (`incident_view` chỉ đọc DB). Agent lấy RED qua lệnh `verify`.
+
+**Còn mở, chờ dữ liệu sau P1:**
+- `service.name` của 6 deployment `cmp-backend` có khác nhau không. Nếu trùng thì cần thêm thuộc tính phân biệt ở collector.
+- Cạnh `runs_as` tìm bằng `k8s.pod.name` trong span (đọc Tempo) hay bằng tên.
+- Span client tới Postgres, Redis, Kafka, OpenStack API có đủ thuộc tính để thành nút ảo hay không.
+
+**Đo sau P2:**
+- Tỉ lệ sự cố có thực thể ứng dụng trong khoanh vùng ảnh hưởng.
+- Số cảnh báo gắn được vào `app.service` hoặc `k8s.workload`.
+
 ## Các giai đoạn đề xuất
 
 | Giai đoạn | Nội dung | Phụ thuộc |
@@ -169,6 +238,7 @@ Thứ tự: B1 → B2 → B3, mỗi việc một commit. Đo lại sau B1: tỉ 
 | B | Đồ thị trên trang sự cố, khoanh vùng ảnh hưởng, gom theo tầng dưới chung, màn Topology (chi tiết ở mục Giai đoạn B) | A |
 | C | Host vật lý (DCIM hoặc khai tay), quan hệ dịch vụ | DCIM, data model chung |
 | D | Khách hàng ↔ project, gợi ý S1–S4 theo thực thể | module CRM |
+| E | Tầng ứng dụng: service graph của Tempo (P1), route, service k8s, workload, `calls` trong topology (P2) | Tempo metrics-generator, quyền đọc Tempo |
 
 Đo trước và sau giai đoạn A: số lần gọi API mỗi lượt điều tra cho cảnh báo etcd/disk (hiện khoảng 3–5), thời gian tới nhận định đầu tiên
 (trung vị 4,7 phút), tỉ lệ nhận định đúng (số chấm từ Đợt 43).
