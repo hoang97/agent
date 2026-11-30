@@ -2468,7 +2468,7 @@ function graphCanvas({ nodes, links, W, H, sim, onKu, onEntity, selected, highli
   const rOf = (n) => n.r * size;
   function draw() {
     raf = 0;
-    size = Math.max(0.7, Math.min(2.2, Math.sqrt(view.k / baseK)));
+    size = Math.max(0.7, Math.min(1.8, Math.sqrt(view.k / baseK)));
     for (const { l, el: line } of linkEls) {
       const a = pos.get(l.source), b = pos.get(l.target);
       line.setAttribute("x1", sx(a.x)); line.setAttribute("y1", sy(a.y)); line.setAttribute("x2", sx(b.x)); line.setAttribute("y2", sy(b.y));
@@ -2699,11 +2699,11 @@ async function knowledgeGraphView(main) {
     const deg = new Map();
     for (const k of data.nodes) for (const e of k.entities) deg.set(e, (deg.get(e) || 0) + 1);
     // Thực thể chỉ có một tri thức không giúp thấy liên hệ, trừ khi đang lọc theo nó.
-    const ents = [...deg].filter(([e, n]) => n >= 2 || e === entity).map(([e, n]) => ({ id: "e:" + e, entity: e, deg: n, r: 5 + Math.min(8, Math.sqrt(n) * 1.6) }));
+    const ents = [...deg].filter(([e, n]) => n >= 2 || e === entity).map(([e, n]) => ({ id: "e:" + e, entity: e, deg: n, r: 3.5 + Math.min(5.5, Math.sqrt(n) * 1.1) }));
     const entSet = new Set(ents.map((e) => e.entity));
     const top = new Set(data.nodes.filter((k) => k.score !== undefined).slice(0, 5).map((k) => k.id));
     const nodes = [...ents, ...data.nodes.map((k) => ({ id: k.id, ku: k, pin: top.has(k.id),
-      r: k.score !== undefined ? 3.5 + Math.min(4, k.score * 6) : 3.5 + Math.min(3, Math.sqrt(k.helpful_cnt || 0) * 0.8) }))];
+      r: k.score !== undefined ? 2.5 + Math.min(3, k.score * 5) : 2.5 + Math.min(2, Math.sqrt(k.helpful_cnt || 0) * 0.6) }))];
     const links = [...data.nodes.flatMap((k) => k.entities.filter((e) => entSet.has(e)).map((e) => ({ source: k.id, target: "e:" + e, rel: "entity" }))),
       ...data.edges.map((e) => ({ source: e.src, target: e.dst, rel: e.rel }))];
     if (!data.nodes.length) return setKids(graphBox, h("div", { class: "muted" }, "Không có tri thức nào khớp."));
