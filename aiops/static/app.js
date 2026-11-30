@@ -2818,8 +2818,8 @@ VIEWS.knowledge = (main) => {
   openKuAdd = open;
   inboxBadge = h("span", { class: "pill warn tab-count hidden", "aria-label": "việc chờ duyệt" });
   if (state.sub !== "ku") refreshInbox().catch(() => {});  // tab Tri thức tự gọi khi tải
-  return subTabs(main, [["graph", "Đồ thị", knowledgeGraphView], ["ku", ["Tri thức", inboxBadge], knowledgeListView],
-    ["compiled", "Runbook", compiledView], ["sources", "Nguồn", knowledgeSourcesView], isAdmin() && ["maintenance", "Bảo trì", knowledgeMaintenanceView]].filter(Boolean),
+  return subTabs(main, [["graph", "Đồ thị", knowledgeGraphView], ["compiled", "Runbook", compiledView],
+    ["ku", ["Tri thức", inboxBadge], knowledgeListView], ["sources", "Nguồn", knowledgeSourcesView], isAdmin() && ["maintenance", "Bảo trì", knowledgeMaintenanceView]].filter(Boolean),
     { aside: btn, top: panel });
 };
 

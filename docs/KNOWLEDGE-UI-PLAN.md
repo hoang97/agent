@@ -56,7 +56,7 @@ Chỉ frontend.
 ### 3. Tổ chức lại tab (A)
 
 > Đổi sau khi dùng thử (2026-11-30): tách Chờ duyệt và Kho làm người dùng phải lướt qua mọi đề xuất gộp mới tới ứng viên, trong khi cả hai
-> nơi đều duyệt được. Bản đang chạy: `Đồ thị` (mặc định) · `Tri thức (n)` · `Runbook` · `Nguồn` · `Bảo trì`. Tab Tri thức là một danh sách
+> nơi đều duyệt được. Bản đang chạy: `Đồ thị` (mặc định) · `Runbook` · `Tri thức (n)` · `Nguồn` · `Bảo trì`. Tab Tri thức là một danh sách
 > cho mọi trạng thái (chip lọc, mặc định Ứng viên với admin), mâu thuẫn và đề xuất gộp thu vào dải "Cần quyết định" đóng sẵn ở đầu, đề xuất
 > gộp chỉ tải khi mở dải. Link cũ `units`, `inbox`, `store` chuyển về `ku`. Phần dưới giữ lại để thấy bản đầu.
 
