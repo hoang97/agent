@@ -119,6 +119,40 @@ const fmtTime = (s) => (s ? new Date(s).toLocaleString("vi-VN") : "—");
 const CLASS = { proposed: "warn", disabled: "bad", success: "ok", ok: "ok", active: "ok", auto: "ok", approved: "ok", published: "ok", failure: "bad", error: "bad", blocked: "bad", denied: "bad", rejected: "bad", deprecated: "bad", invalid: "bad", pending: "warn", candidate: "warn", pending_review: "warn", partial: "warn", expired: "warn", skipped: "warn" };
 const LABEL = { success: "thành công", failure: "thất bại", partial: "một phần", unknown: "chưa rõ", ok: "ok", error: "lỗi", blocked: "bị chặn", pending: "chờ duyệt", auto: "tự chạy", approved: "đã duyệt", denied: "từ chối", expired: "hết hạn", skipped: "bỏ qua", invalid: "sai tham số", candidate: "ứng viên", active: "hiệu lực", deprecated: "hết hiệu lực", rejected: "bị loại", pending_review: "chờ duyệt", proposed: "đề xuất", disabled: "đã tắt", published: "đã publish", noop: "không đổi", stale: "đã cũ", reverted: "đã hoàn tác" };
 const badge = (v) => h("span", { class: "badge " + (CLASS[v] || "") }, LABEL[v] || v);
+
+// Nhãn tri thức dùng chung: mọi chỗ hiện KU (danh sách, đồ thị, đề xuất gộp, runbook, chat) dùng cùng chữ và cùng màu loại.
+const KIND_CLASS = { rule: "s1", fact: "s2", procedure: "s3", lesson: "s4", insight: "s5" };
+const KIND_LABEL = { rule: "quy ước", fact: "sự thật", procedure: "thủ tục", lesson: "bài học", insight: "chiến lược" };
+const TRUST_LABEL = { user: "người dùng nói", verified_tool: "kết quả công cụ", internal_doc: "tài liệu nội bộ", external_untrusted: "nội dung ngoài" };
+const KU_OP_LABEL = { ADD: "thêm", UPDATE: "cập nhật", EDIT: "sửa", PROMOTE: "chấp nhận", DEPRECATE: "loại", INVALIDATE: "hết hiệu lực", EXPIRE: "hết hạn",
+  MERGE: "gộp", CONFIRM: "xác nhận", ROLLBACK: "hoàn tác", NOOP: "không đổi" };
+const kindBadge = (kind) => h("span", { class: `badge sw-badge ${KIND_CLASS[kind] || ""}` }, KIND_LABEL[kind] || kind);
+const trustText = (t) => TRUST_LABEL[t] || t;
+// Badge của một KU: loại, trạng thái (bỏ khi đang hiệu lực nếu muốn gọn), nguồn; nội dung ngoài tô cảnh báo vì cần duyệt kỹ hơn.
+function kuBadges(k, { status = true, trust = true } = {}) {
+  return [kindBadge(k.kind), status && k.status && badge(k.status),
+    trust && k.source_trust && h("span", { class: "badge" + (k.source_trust === "external_untrusted" ? " warn" : "") }, trustText(k.source_trust))].filter(Boolean);
+}
+// Một KU trong danh sách gộp: trạng thái, tiêu đề, nội dung, nguồn và phản hồi nếu có.
+function kuMemberLine(m) {
+  const meta = [m.source_trust && trustText(m.source_trust), m.helpful_cnt !== undefined ? `✓${m.helpful_cnt} ✗${m.harmful_cnt}` : null].filter(Boolean).join(" · ");
+  return h("li", {}, m.status && badge(m.status), m.status && " ", h("b", {}, m.title), m.content ? `: ${m.content} ` : " ",
+    meta && h("span", { class: m.source_trust === "external_untrusted" ? "warn" : "muted" }, `(${meta})`));
+}
+// Thẻ gộp chung cho đề xuất của dedup và kết quả tổng hợp: các KU gốc, bản gộp sửa được, nút do nơi gọi đưa vào.
+// actions(fields) nhận hàm đọc bản gộp hiện tại; el.done(msg) thay thẻ bằng một dòng kết quả.
+function mergeCard({ head, members, reason, draft, actions }) {
+  const t = h("input", { class: "wide", value: draft.title || "", "aria-label": "Tiêu đề bản gộp" });
+  const c = h("textarea", { rows: 3, value: draft.content || "", "aria-label": "Nội dung bản gộp" });
+  const a = h("input", { class: "wide", value: draft.applies_when || "", placeholder: "Áp dụng khi", "aria-label": "Điều kiện áp dụng" });
+  const fields = () => ({ title: t.value, content: c.value, applies_when: a.value || null });
+  const el = h("div", { class: "card merge-card" }, head, h("ul", { class: "small" }, members.map(kuMemberLine)),
+    reason && h("div", { class: "small muted" }, reason), h("div", { class: "small" }, "Bản gộp (sửa được):"), t, c, a,
+    h("div", { class: "row" }, ...actions(fields)));
+  el.fields = fields;
+  el.done = (msg) => { el.classList.remove("merge-card"); setKids(el, h("div", { class: "small" }, msg)); };
+  return el;
+}
 const isAdmin = () => state.me.is_org_admin || state.tenant.roles.includes("tenant_admin");
 
 function renderLogin() {
@@ -1206,7 +1240,7 @@ function lintCard(report, reload, jobs) {
       r.contradictions.length > 0 && h("details", { open: true }, h("summary", { class: "small" }, `${r.contradictions.length} ứng viên mâu thuẫn với KU đang dùng (cần người chọn bên đúng)`),
         list(r.contradictions, (x) => h("li", {}, `"${x.new_title}" ↔ "${x.old_title}"`))),
       r.unused.length > 0 && h("details", {}, h("summary", { class: "small" }, `${r.unused.length} KU đang dùng nhưng ${r.unused_days} ngày chưa được nạp vào lượt nào`),
-        list(r.unused, (x) => h("li", {}, `${x.title} (${x.kind}, lần cuối ${fmtTime(x.last_used)})`))),
+        list(r.unused, (x) => h("li", {}, `${x.title} (${KIND_LABEL[x.kind] || x.kind}, lần cuối ${fmtTime(x.last_used)})`))),
       r.dedup && h("div", { class: "small" }, `Tìm KU trùng lúc ${fmtTime(r.dedup.at)}: xét ${r.dedup.clusters} cụm (bỏ qua ${r.dedup.skipped} cụm không đổi), ` +
         `tự gộp ${r.dedup.confirmed} ứng viên vào KU nói cùng điều, gộp ${r.dedup.merged || 0} ứng viên trùng thành bản mới (vẫn là ứng viên), đề xuất ${r.dedup.proposed} bản gộp` +
         (r.dedup.remaining ? `; còn ${r.dedup.remaining} cụm cho lần sau` : "") + (r.dedup.errors.length ? `; ${r.dedup.errors.length} cụm lỗi: ${r.dedup.errors[0]}` : "") + "."),
@@ -1219,30 +1253,24 @@ function lintCard(report, reload, jobs) {
 // Đề xuất gộp của dedup.py: gộp KU đang dùng đổi điều agent sẽ thấy nên cần admin; bản gốc hết hiệu lực, vẫn hoàn tác được.
 function mergeProposalsCard(reload, jobs) {
   const box = h("div");
-  const TRUST = { user: "người dùng nói", verified_tool: "kết quả công cụ", internal_doc: "tài liệu", external_untrusted: "nội dung ngoài" };
   const findDups = async () => {
     const r = await api("POST", "/api/knowledge/dedup");
     toast(r.started ? "Đang tìm KU trùng theo từng trang thực thể (gọi LLM, có thể mất vài phút)" : "Đang tìm rồi, chờ lượt hiện tại xong");
     poll();
   };
   const card = (p) => {
-    const t = h("input", { class: "wide", value: p.title, "aria-label": "Tiêu đề bản gộp" });
-    const c = h("textarea", { rows: 3, value: p.content, "aria-label": "Nội dung bản gộp" });
-    const a = h("input", { class: "wide", value: p.applies_when || "", placeholder: "Áp dụng khi", "aria-label": "Điều kiện áp dụng" });
-    const el = h("div", { class: "card" });
+    const job = jobs[`merge-decide:${p.id}`];
     const decide = (approve) => async () => {
-      await api("POST", `/api/knowledge/merge-proposals/${p.id}/decide`, approve ? { approve, title: t.value, content: c.value, applies_when: a.value } : { approve });
-      setKids(el, h("div", { class: "small" }, approve ? `Đã gộp ${p.members.length} KU thành "${t.value}".` : "Đã bỏ qua; nhóm này sẽ không được đề xuất lại."));
+      const f = el.fields();
+      await api("POST", `/api/knowledge/merge-proposals/${p.id}/decide`, approve ? { approve, ...f, applies_when: f.applies_when || "" } : { approve });
+      el.done(approve ? `Đã gộp ${p.members.length} KU thành "${f.title}".` : "Đã bỏ qua; nhóm này sẽ không được đề xuất lại.");
       await reload();
     };
-    const job = jobs[`merge-decide:${p.id}`];
-    addKids(el, h("div", { class: "row spread" }, h("b", {}, `Gộp ${p.members.length} KU về ${p.entity || "cùng chủ đề"}`),
-      h("span", {}, h("span", { class: "small muted" }, fmtTime(p.created_at) + " "), h("span", { class: "badge info" }, p.kind))),
-      h("ul", { class: "small" }, p.members.map((m) => h("li", {}, badge(m.status), " ", h("b", {}, m.title), `: ${m.content} `,
-        h("span", { class: "muted" }, `(${TRUST[m.source_trust] || m.source_trust} · ✓${m.helpful_cnt} ✗${m.harmful_cnt})`)))),
-      p.reason && h("div", { class: "small muted" }, p.reason), h("div", { class: "small" }, "Bản gộp (sửa được):"), t, c, a,
-      h("div", { class: "row" }, jobBtn(job, { label: "Gộp", busyLabel: "Đang gộp…", cls: "", run: decide(true), onDone: renderShell }),
-        h("button", { type: "button", class: "ghost", disabled: job && job.status === "running", onclick: guard(decide(false)) }, "Bỏ qua")));
+    const el = mergeCard({ draft: p, members: p.members, reason: p.reason,
+      head: h("div", { class: "row spread" }, h("b", {}, `Gộp ${p.members.length} KU về ${p.entity || "cùng chủ đề"}`),
+        h("span", {}, h("span", { class: "small muted" }, fmtTime(p.created_at) + " "), kindBadge(p.kind))),
+      actions: () => [jobBtn(job, { label: "Gộp", busyLabel: "Đang gộp…", cls: "", run: decide(true), onDone: renderShell }),
+        h("button", { type: "button", class: "ghost", disabled: job && job.status === "running", onclick: guard(decide(false)) }, "Bỏ qua")] });
     return el;
   };
   async function poll() {
@@ -1259,7 +1287,7 @@ function mergeProposalsCard(reload, jobs) {
 
 async function knowledgeUnitsView(main) {
   const statusSel = persist(h("select", { "aria-label": "Trạng thái", onchange: () => load() }, [["candidate", "Ứng viên"], ["active", "Hiệu lực"], ["deprecated", "Hết hiệu lực"], ["rejected", "Bị loại"], ["", "Tất cả"]].map(([v, l]) => h("option", { value: v }, l))), "ku:status");
-  const kindSel = persist(h("select", { "aria-label": "Loại", onchange: () => load() }, [["", "Mọi loại"], ...["rule", "fact", "procedure", "lesson", "insight"].map((k) => [k, k])].map(([v, l]) => h("option", { value: v }, l))), "ku:kind");
+  const kindSel = persist(h("select", { "aria-label": "Loại", onchange: () => load() }, [["", "Mọi loại"], ...Object.entries(KIND_LABEL)].map(([v, l]) => h("option", { value: v }, l))), "ku:kind");
   const box = h("div");
   const detail = h("div");
   const consolidated = h("div");
@@ -1270,8 +1298,8 @@ async function knowledgeUnitsView(main) {
   const showKu = (id) => guard(async () => {
     const ku = await api("GET", `/api/ku/${id}`);
     setKids(detail, h("div", { class: "card" }, h("h3", {}, "Lịch sử: " + ku.title),
-      h("div", { class: "small" }, `Nguồn: ${ku.source_trust} · phiên bản ${ku.version} · `, ...kuSources(ku.sources)),
-      h("table", {}, h("tbody", {}, ku.events.map((ev) => h("tr", {}, h("td", {}, fmtTime(ev.at)), h("td", {}, ev.op), h("td", {}, ev.actor), h("td", {}, ev.reason || ""),
+      h("div", { class: "small" }, `Nguồn: ${trustText(ku.source_trust)} · phiên bản ${ku.version} · `, ...kuSources(ku.sources)),
+      h("table", {}, h("tbody", {}, ku.events.map((ev) => h("tr", {}, h("td", {}, fmtTime(ev.at)), h("td", {}, KU_OP_LABEL[ev.op] || ev.op), h("td", {}, ev.actor), h("td", {}, ev.reason || ""),
         h("td", {}, isAdmin() && h("button", { class: "ghost", onclick: guard(async () => { await api("POST", `/api/ku/events/${ev.id}/rollback`); toast("Đã hoàn tác"); await load(); }) }, "Hoàn tác"))))))));
   });
   const review = (id, approve) => guard(async () => { await api("POST", `/api/ku/${id}/review`, { approve }); toast(approve ? "Đã chấp nhận" : "Đã loại"); await load(); });
@@ -1325,7 +1353,7 @@ async function knowledgeUnitsView(main) {
   }
   // Tên nút cho biết phạm vi sẽ xét, để không nhầm chỉ tổng hợp một loại khi bộ lọc đang bật.
   const consolidateBtn = h("button", { type: "button", class: "ghost", onclick: consolidate, title: "LLM gom các KU trùng ý và đề xuất loại KU ít giá trị; chưa thay đổi gì cho tới khi bạn chấp nhận" });
-  const syncConsolidateLabel = () => { consolidateBtn.textContent = kindSel.value ? `Tổng hợp trùng lặp (loại ${kindSel.value})` : "Tổng hợp trùng lặp (mọi loại)"; };
+  const syncConsolidateLabel = () => { consolidateBtn.textContent = kindSel.value ? `Tổng hợp trùng lặp (loại ${KIND_LABEL[kindSel.value] || kindSel.value})` : "Tổng hợp trùng lặp (mọi loại)"; };
   kindSel.addEventListener("change", syncConsolidateLabel);
   syncConsolidateLabel();
   addKids(bulkBar, h("label", { class: "small" }, selectAll, " Chọn tất cả"), countLabel, h("span", { class: "spacer" }),
@@ -1337,22 +1365,17 @@ async function knowledgeUnitsView(main) {
   function renderProposal(p) {
     const title = (id) => (p.items[id] ? p.items[id].title : id);
     const groupCard = (g) => {
-      const t = h("input", { class: "wide", value: g.title, "aria-label": "Tiêu đề bản gộp" });
-      const c = h("textarea", { rows: 3, value: g.content, "aria-label": "Nội dung bản gộp" });
-      const a = h("input", { class: "wide", value: g.applies_when || "", placeholder: "Áp dụng khi", "aria-label": "Điều kiện áp dụng" });
-      const card = h("div", { class: "card merge-card" });
       const apply = async (activate) => {
-        await api("POST", "/api/ku/merge", { ids: g.ids, kind: g.kind, title: t.value, content: c.value, applies_when: a.value || null, activate });
-        card.classList.remove("merge-card");
-        setKids(card, h("div", { class: "small" }, `Đã gộp ${g.ids.length} KU thành "${t.value}"${activate ? " và chấp nhận" : " (vẫn là ứng viên)"}.`));
+        const f = card.fields();
+        await api("POST", "/api/ku/merge", { ids: g.ids, kind: g.kind, ...f, activate });
+        card.done(`Đã gộp ${g.ids.length} KU thành "${f.title}"${activate ? " và chấp nhận" : " (vẫn là ứng viên)"}.`);
       };
-      card.applyMerge = apply;  // dùng cho nút "Gộp và chấp nhận tất cả", giữ nội dung người dùng đã sửa
       const merge = (activate) => guard(async () => { await apply(activate); await load(); });
-      addKids(card, h("div", { class: "row spread" }, h("b", {}, `Gộp ${g.ids.length} KU`), h("span", { class: "badge info" }, g.kind)),
-        h("ul", { class: "small" }, g.ids.map((id) => h("li", {}, title(id), p.items[id] && p.items[id].source_trust === "external_untrusted" ? h("span", { class: "badge warn" }, "nội dung ngoài") : null))),
-        g.reason && h("div", { class: "small muted" }, g.reason), t, c, a,
-        h("div", { class: "row" }, h("button", { type: "button", onclick: merge(true) }, "Gộp và chấp nhận"), h("button", { type: "button", class: "ghost", onclick: merge(false) }, "Gộp, giữ là ứng viên"),
-          h("button", { type: "button", class: "ghost", onclick: () => card.remove() }, "Bỏ qua (giữ nguyên các KU này)")));
+      const card = mergeCard({ draft: g, reason: g.reason, members: g.ids.map((id) => ({ title: id, ...p.items[id] })),
+        head: h("div", { class: "row spread" }, h("b", {}, `Gộp ${g.ids.length} KU`), kindBadge(g.kind)),
+        actions: () => [h("button", { type: "button", onclick: merge(true) }, "Gộp và chấp nhận"), h("button", { type: "button", class: "ghost", onclick: merge(false) }, "Gộp, giữ là ứng viên"),
+          h("button", { type: "button", class: "ghost", onclick: () => card.remove() }, "Bỏ qua (giữ nguyên các KU này)")] });
+      card.applyMerge = apply;  // dùng cho nút "Gộp và chấp nhận tất cả", giữ nội dung người dùng đã sửa
       return card;
     };
     const dropIds = new Set(p.drop.map((d) => d.id));
@@ -1377,7 +1400,7 @@ async function knowledgeUnitsView(main) {
       setKids(e.target.closest(".card"), h("div", { class: "small" }, `Đã chấp nhận ${r.done} ứng viên không trùng.`));
       await load();
     });
-    const scope = p.kind ? `chỉ loại ${p.kind}` : "mọi loại";
+    const scope = p.kind ? `chỉ loại ${KIND_LABEL[p.kind] || p.kind}` : "mọi loại";
     setKids(consolidated, h("h3", {}, `Đề xuất tổng hợp (${scope}, đã xét ${p.considered} ứng viên)`),
       p.groups.length > 0 && h("div", { class: "card row" }, h("span", { class: "small" }, `${p.groups.length} nhóm gộp ${mergedCount} KU thành ${p.groups.length}; ${p.drop.length} KU đề xuất loại. Sửa hoặc bỏ qua nhóm chưa ổn rồi chấp nhận phần còn lại.`),
         h("span", { class: "spacer" }), h("button", { type: "button", onclick: acceptAll }, `Gộp và chấp nhận tất cả ${p.groups.length} nhóm`)),
@@ -1400,7 +1423,7 @@ async function knowledgeUnitsView(main) {
     setKids(box, ...(current.length ? current.map((k) => h("div", { class: "card" },
       h("div", { class: "row spread" }, h("div", { class: "row" }, picking && h("input", { type: "checkbox", class: "ku-pick", "aria-label": "Chọn " + k.title,
         onchange: (e) => { e.target.checked ? selected.add(k.id) : selected.delete(k.id); syncBulk(); } }), h("h3", {}, k.title)),
-        h("div", {}, badge(k.status), h("span", { class: "badge info" }, k.kind), h("span", { class: "badge" }, k.source_trust), h("span", { class: "badge" }, k.domain))),
+        h("div", {}, ...kuBadges(k), h("span", { class: "badge" }, k.domain))),
       h("div", {}, k.content), k.applies_when && h("div", { class: "small" }, "Áp dụng: " + k.applies_when),
       h("div", { class: "small" }, `✓${k.helpful_cnt} ✗${k.harmful_cnt} · tin cậy ${k.confidence} · ghi nhận ${fmtTime(k.recorded_at)}`),
       h("div", { class: "row" }, k.status === "candidate" && isAdmin() && h("button", { onclick: review(k.id, true) }, "Chấp nhận"), k.status === "candidate" && isAdmin() && h("button", { class: "danger", onclick: review(k.id, false) }, "Loại"), h("button", { class: "ghost", onclick: showKu(k.id) }, "Lịch sử")))) : [h("div", { class: "card muted" }, "Không có KU ở trạng thái này.")]));
@@ -1408,7 +1431,7 @@ async function knowledgeUnitsView(main) {
   }
   const learn = async () => { const r = await api("POST", "/api/learning/run"); toast(`Đã học ${r.processed} episode, thăng hạng ${r.promoted}, chờ duyệt ${r.needs_review}`); await load(); };
   const jobs = isAdmin() ? await jobsOf("knowledge") : {};
-  const kind = h("select", { "aria-label": "Loại" }, ["rule", "fact", "procedure", "lesson", "insight"].map((x) => h("option", {}, x)));
+  const kind = h("select", { "aria-label": "Loại" }, Object.entries(KIND_LABEL).map(([v, l]) => h("option", { value: v }, l)));
   const title = persist(h("input", { placeholder: "Tiêu đề", "aria-label": "Tiêu đề" }), "ku:new-title");
   const content = persist(h("input", { placeholder: "Nội dung một ý", "aria-label": "Nội dung" }), "ku:new-content");
   persist(kind, "ku:new-kind");
@@ -1462,9 +1485,8 @@ function pendingSection(r, jobs) {
   const retire = (ku) => jobBtn(jobs[`retire-rule:${ku}`], { label: "Bỏ quy ước này", busyLabel: "Đang bỏ…", onDone: renderShell,
     title: "Quy ước này hết hiệu lực và không được nạp vào agent",
     run: async () => { await api("POST", "/api/compile/retire-rule", { ku_id: ku }); toast("Đã bỏ quy ước, đề xuất được cập nhật"); renderShell(); } });
-  const trust = { user: "người dùng nói", verified_tool: "từ kết quả công cụ", internal_doc: "tài liệu nội bộ", external_untrusted: "nội dung ngoài" };
   const ruleItem = (x, removable) => h("li", { class: "rule-item" }, h("div", {}, x.content),
-    h("div", { class: "small muted" }, [trust[x.source_trust] || x.source_trust, x.episodes ? `${x.episodes} lượt chat` : null, x.why_review ? `chờ duyệt vì: ${x.why_review}` : null].filter(Boolean).join(" · "),
+    h("div", { class: "small muted" }, [trustText(x.source_trust), x.episodes ? `${x.episodes} lượt chat` : null, x.why_review ? `chờ duyệt vì: ${x.why_review}` : null].filter(Boolean).join(" · "),
       removable && isAdmin() && retire(x.ku)));
   return h("div", {}, h("h2", {}, "Chờ duyệt"), h("div", { class: "card" },
     h("p", { class: "small" }, `Quy ước trong khối core được nạp vào mọi lượt chat của tenant nên cần người duyệt. Đề xuất tạo lúc ${fmtTime(r.created_at)}; chỉ giữ đề xuất mới nhất.`),
@@ -1838,7 +1860,7 @@ function personalSection() {
         h("div", { class: "row" }, h("button", { type: "submit" }, "Lưu"))),
       h("h2", {}, `Ký ức của bạn (${memories.length})`),
       h("div", { class: "card" }, memories.length ? memories.map((m) => h("div", { class: "tool-item" },
-        h("div", { class: "tool-head" }, h("span", { class: "badge info" }, m.kind), badge(m.status), h("span", { class: "small" }, fmtTime(m.recorded_at)), h("span", { class: "spacer" }),
+        h("div", { class: "tool-head" }, kindBadge(m.kind), badge(m.status), h("span", { class: "small" }, fmtTime(m.recorded_at)), h("span", { class: "spacer" }),
           h("button", { type: "button", class: "ghost small-btn", onclick: forget(m) }, "Quên")), h("div", {}, m.content)))
         : h("div", { class: "muted" }, "Agent chưa ghi nhớ gì riêng về bạn. Nói với agent kiểu “tôi thích…”, “tôi muốn…” để nó ghi nhớ."),
         h("p", { class: "small" }, "Ký ức cá nhân chỉ bạn thấy, chỉ áp dụng khi bạn chat và được học ở lần chạy học nền tiếp theo.")),
@@ -1988,8 +2010,6 @@ async function policyView(main) {
     isAdmin() && h("h2", {}, "Overlay của tenant (chỉ được siết)"), isAdmin() && h("div", { class: "card" }, editor, h("div", { class: "row" }, h("button", { onclick: save }, "Lưu"))));
 }
 
-const KIND_CLASS = { rule: "s1", fact: "s2", procedure: "s3", lesson: "s4", insight: "s5" };
-const KIND_LABEL = { rule: "quy ước", fact: "sự thật", procedure: "thủ tục", lesson: "bài học", insight: "chiến lược" };
 
 // Bố cục lực (đẩy nhau, kéo theo cạnh, hút nhẹ về tâm, chống chồng); đủ cho vài trăm nút, không cần thư viện.
 // Khởi tạo theo góc vàng để cùng dữ liệu luôn cho cùng bố cục.
@@ -2170,10 +2190,10 @@ async function knowledgeGraphView(main) {
   const pickEntity = (e) => setEntity(e === entity && !kuSel ? "" : e);
 
   function showKu(k) {
-    setKids(detail, h("div", { class: "row" }, h("span", { class: `badge sw-badge ${KIND_CLASS[k.kind]}` }, KIND_LABEL[k.kind] || k.kind), badge(k.status),
+    setKids(detail, h("div", { class: "row" }, kindBadge(k.kind), badge(k.status),
       k.score !== undefined && h("span", { class: "badge info" }, `điểm ${k.score}`)),
       h("h3", {}, k.title), h("div", {}, k.content), k.applies_when && h("div", { class: "small" }, "Áp dụng: " + k.applies_when),
-      h("div", { class: "small muted" }, `${k.source_trust} · ✓${k.helpful_cnt} ✗${k.harmful_cnt} · ${k.domain}`),
+      h("div", { class: "small muted" }, `${trustText(k.source_trust)} · ✓${k.helpful_cnt} ✗${k.harmful_cnt} · ${k.domain}`),
       k.entities.length > 0 && h("div", { class: "tool-perms" }, k.entities.map((e) => h("button", { type: "button", class: "chip", onclick: () => setEntity(e) }, e))));
   }
 
@@ -2239,7 +2259,7 @@ async function knowledgeGraphView(main) {
     const title = q.value.trim() ? `Agent sẽ nạp ${data.nodes.length} tri thức cho câu hỏi này (xếp theo điểm truy xuất)`
       : entity ? `${shown.length} tri thức về ${entity}` : `${data.nodes.length} tri thức${withCandidates.checked ? " (gồm ứng viên)" : " đang hiệu lực"}`;
     setKids(list, h("h3", {}, title), ...shown.slice(0, 50).map((k) => h("div", { class: "card kg-item", onclick: () => pickKu(k) },
-      h("div", { class: "row" }, h("span", { class: `badge sw-badge ${KIND_CLASS[k.kind]}` }, KIND_LABEL[k.kind] || k.kind), k.status !== "active" && badge(k.status),
+      h("div", { class: "row" }, kindBadge(k.kind), k.status !== "active" && badge(k.status),
         k.score !== undefined && h("span", { class: "small muted" }, `điểm ${k.score}`), h("b", {}, k.title)),
       h("div", { class: "small" }, k.content))));
   }
@@ -2278,7 +2298,7 @@ async function knowledgeSourcesView(main) {
       h("div", { class: "small" }, `${SOURCE_KIND[d.kind] || d.kind} · nguồn ${d.trust} · ${num(d.chars)} ký tự · ${d.chunks.length} đoạn · ${d.kus.length} KU`),
       d.result && d.result.errors && d.result.errors.length > 0 && h("div", { class: "small warn" }, d.result.errors.join("; ")),
       ...d.chunks.map((c, i) => h("details", {}, h("summary", {}, `${i + 1}. ${c.section} `, h("span", { class: "small muted" }, `${(bySection.get(i + 1) || []).length} KU`)),
-        h("ul", { class: "small" }, (bySection.get(i + 1) || []).map((ku) => h("li", {}, badge(ku.status), " ", h("span", { class: "badge info" }, ku.kind), " ", ku.title))),
+        h("ul", { class: "small" }, (bySection.get(i + 1) || []).map((ku) => h("li", {}, badge(ku.status), " ", kindBadge(ku.kind), " ", ku.title))),
         h("pre", { class: "small" }, c.text)))));
   });
   async function load() {

@@ -111,7 +111,7 @@ Tab con mới: `Chờ duyệt (n)` · `Kho` · `Đồ thị` · `Runbook` · `Ng
 
 | Giai đoạn | Trạng thái | Commit |
 | --- | --- | --- |
-| 1. Nhãn và thành phần dùng chung | chưa làm | |
+| 1. Nhãn và thành phần dùng chung | xong | |
 | 2. Tự bổ sung KU dễ dàng | chưa làm | |
 | 3. Tổ chức lại tab | chưa làm | |
 | 4. Danh sách KU gọn | chưa làm | |

@@ -576,3 +576,10 @@ Tham khảo web app của AWS DevOps Agent. Nguyên tắc: người dùng không
 - **Tóm tắt sự cố chỉ ở trang sự cố:** thẻ tóm tắt nằm trên thanh tab nên tab nào cũng thấy. Hội thoại điều tra không còn thẻ tóm tắt ở cuối,
   vì trang sự cố mở ngay cạnh chat.
 - Đổi tên hiển thị "Knowledge Agent" → "aiops" trên giao diện.
+
+## Đợt 53 — 2026-11-30: giao diện tri thức (`KNOWLEDGE-UI-PLAN.md`)
+
+- **Nhãn thống nhất:** loại KU, nguồn và thao tác trong lịch sử hiện bằng tiếng Việt ở mọi chỗ (danh sách, đồ thị, đề xuất gộp, runbook,
+  nguồn, ký ức cá nhân). Badge loại dùng cùng màu với đồ thị. KU từ nội dung ngoài được tô cảnh báo.
+- **Một kiểu thẻ gộp:** đề xuất gộp của vòng tìm KU trùng và kết quả "Tổng hợp trùng lặp" dùng cùng một thẻ. Danh sách KU gốc trong kết quả
+  tổng hợp giờ có cả nội dung và nguồn, không chỉ tiêu đề.
