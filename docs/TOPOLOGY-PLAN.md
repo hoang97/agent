@@ -7,7 +7,7 @@ nhóm Cloud Operations đang làm trước khi chốt; các quyết định ở 
 
 - Bảng tên `topo_entity`, `topo_edge`, thêm `topo_scan`; không có `alert_entity`, cảnh báo → thực thể tính lúc đọc (`start_points`).
 - `data.topology` (tên công cụ của `topology.neighbors`) chỉ đọc topology đã lưu và trả lệnh `verify` cho cạnh gợi ý; agent tự chạy lệnh đó qua gateway, công cụ không tự đọc lại.
-- Chỉ có cạnh `runs_on`, `uses`, `member_of`; `depends_on`, workload, khai tay và nhập CSV/YAML chưa làm.
+- Quan hệ dịch vụ là cạnh `calls` từ trace (giai đoạn E), không có `depends_on` khai tay; workload đã có (giai đoạn E); khai tay và nhập CSV/YAML chưa làm.
 
 ## Vì sao cần
 
@@ -161,7 +161,7 @@ Tìm thực thể bất kỳ, xem đồ thị quanh nó tại một thời đi�
 
 Thứ tự: B1 → B2 → B3, mỗi việc một commit. Đo lại sau B1: tỉ lệ sự cố gắn được thực thể (hiện 32/59).
 
-## Giai đoạn E. Tầng ứng dụng từ trace (kế hoạch, chốt 2026-11-30)
+## Giai đoạn E. Tầng ứng dụng từ trace (chốt 2026-11-30)
 
 Topology đang dừng ở pod. Để trả lời "node hay volume này hỏng thì route, service nào chết" và "service này lỗi vì service nào nó gọi",
 cần cạnh ngang service → service và cạnh dọc service → workload → pod.
@@ -185,50 +185,46 @@ cho service chưa instrument. Dynatrace Smartscape nối topology ngang (service
 - **Nhãn service graph:** thêm dimension `k8s.namespace.name` với tiền tố client/server.
 - **Nút ảo:** span client không ghép được span server (DB, Redis, service chưa instrument, API ngoài) thành nút ảo. Tên nút lấy từ
   `peer.service`, `server.address`, `net.peer.name`, `db.system`, `messaging.system`, theo thứ tự đó. `server.address` đứng trước để nút ảo
-  mang DNS của Service k8s.
+  mang DNS của Service k8s. Cạnh database bỏ qua `peer_attributes` và mặc định đặt tên theo `db.name` (devtest ra `backend`, `redis`), nên
+  thêm `database_name_attributes` với `server.address`, `net.peer.name` đứng trước.
 - **Cardinality:** span-metrics bỏ `span_name`; `max_active_series` 20000. Prometheus hiện có khoảng 454k series.
 - **Quyền:** aiops đọc API Tempo qua `kubectl get --raw …/services/tempo:3200/proxy/…`. Role riêng chỉ cấp `get` trên `services/proxy` với `resourceNames: ["tempo:3200"]`.
   aiops vẫn coi `services/proxy` là nhạy cảm (`k8s_rbac.SENSITIVE`) và không tự cấp.
 - Cấu hình nằm ở values devtest của repo chart CMP (MR `feat/tempo-service-graph`). Tempo đã có PVC 50Gi nên trace giữ qua restart.
 
-### P2. Tầng ứng dụng trong `topology.py`
 
-| Kiểu thực thể | Khoá | Nguồn |
-|---|---|---|
-| `app.route` | `app.route:<kết nối>/<ns>/<httproute>` | `get httproute` (hostnames, backendRefs) |
-| `k8s.service` | `k8s.service:<kết nối>/<ns>/<tên>` | `get svc` (selector) |
-| `k8s.workload` | `k8s.workload:<kết nối>/<ns>/<kind>/<tên>` | `get deploy,sts` (nhãn của pod template) |
-| `app.service` | `app.service:<ns>/<service.name>` | nút thật của service graph |
-| `app.peer` | `app.peer:<tên nút ảo>` | nút ảo của service graph (DB, cache, API ngoài) |
+**Tiến độ:**
 
-| Cạnh | Cách có | `how` |
-|---|---|---|
-| `app.route` → `k8s.service` (`routes_to`) | `backendRefs` của HTTPRoute | `api` |
-| `k8s.service` → `k8s.workload` (`selects`) | selector khớp nhãn pod template | `api` |
-| pod → `k8s.workload` (`member_of`) | ownerRef của pod (ReplicaSet → Deployment) | `api` |
-| `app.service` → `app.service` / `app.peer` (`calls`) | `increase(traces_service_graph_request_total[6h]) > 0` | `trace` |
-| `app.peer` → `k8s.service` (`resolves_to`) | tên nút ảo là DNS của Service (`<svc>.<ns>[.svc…]`) | `api` |
-| `app.service` → `k8s.workload` (`runs_as`) | chờ xem dữ liệu Tempo (mục Còn mở) | |
+| Việc | Trạng thái |
+|---|---|
+| P1: values Tempo và Prometheus (MR !816 repo chart CMP) | đã triển khai trên devtest 2026-11-30 |
+| P1: Role đọc Tempo cho SA của aiops | chưa apply; thiếu nó thì không có cạnh service → workload |
+| P2: route, service k8s, workload, pod cả cụm, `calls`, nút ảo, `_impact`, `blast` 8 bước | xong |
 
-- **Mức tin:** cạnh `calls` tin cậy khi lần quét gần nhất thấy có lưu lượng và cách `t` không quá chu kỳ quét + 1 giờ. Lệnh `verify` là truy vấn
-  Prometheus tại `t` (`increase(...[15m] @ t)`), agent chạy qua `prome_devtest.query`. Prometheus giữ 30 ngày, nên dựng lại được cạnh lúc cảnh báo bắn.
-- **Hướng đi:** `calls` là phụ thuộc xuôi, như `uses`. Nghi gây lỗi đi theo callee; khoanh vùng ảnh hưởng đi ngược lên tới caller và route.
-  Đi từ node lên: pod → workload → service k8s → route, và workload → app.service → caller.
-- **Dùng ở:**
-  - `neighbors`: thêm chiều lên, có giới hạn.
-  - Đồ thị trang sự cố: thêm tầng "Ứng dụng" trên tầng Pod.
-  - `blast`: đếm thêm route và service.
-  - Ánh xạ cảnh báo có nhãn `service`, `job` hoặc `namespace` + `deployment` vào thực thể ứng dụng.
-- RED trên từng cạnh chưa hiện ở đồ thị (`incident_view` chỉ đọc DB). Agent lấy RED qua lệnh `verify`.
+### P2. Tầng ứng dụng trong `topology.py` (xong)
 
-**Còn mở, chờ dữ liệu sau P1:**
-- `service.name` của 6 deployment `cmp-backend` có khác nhau không. Nếu trùng thì cần thêm thuộc tính phân biệt ở collector.
-- Cạnh `runs_as` tìm bằng `k8s.pod.name` trong span (đọc Tempo) hay bằng tên.
-- Span client tới Postgres, Redis, Kafka, OpenStack API có đủ thuộc tính để thành nút ảo hay không.
+Bản đang chạy mô tả ở `ARCHITECTURE.md` mục 8. Khác bản phác:
 
-**Đo sau P2:**
-- Tỉ lệ sự cố có thực thể ứng dụng trong khoanh vùng ảnh hưởng.
-- Số cảnh báo gắn được vào `app.service` hoặc `k8s.workload`.
+- **Không khớp selector với nhãn pod template.** Workload suy từ ownerRef của pod, Service nối pod qua EndpointSlice, đúng cách Kubernetes định
+  tuyến. Nên không cần đọc deploy/sts. Workload có cả `cluster` của CloudNativePG; pod của Job không thành workload.
+- **Pod quét cả cụm** (gỡ giới hạn "chỉ namespace của sự cố"), vì workload và khoanh vùng ảnh hưởng cần pod.
+  Danh sách cả cụm dùng jsonpath gọn, bị cắt thì đọc theo namespace.
+- **Quan hệ dùng lại `runs_on`, `uses`** thay cho tên riêng: workload → pod (`runs_on`), service k8s → workload, route → service k8s,
+  nút ảo → service k8s (`uses`), service ứng dụng → workload (`runs_on`). Chỉ thêm `calls`. `_walk` và `blast` đi qua các quan hệ này như tầng hạ tầng.
+- Khoá `app.service` có tên kết nối Prometheus (`app.service:<prom>/<ns>/<service.name>`), để hai cụm cùng tên service không trùng nhau.
+- Lệnh `verify` truy vấn 15 phút gần nhất, chưa ghim tại `t`.
+
+**Đã chốt nhờ dữ liệu sau P1:**
+- `service.name` khác nhau theo deployment (`cmp-api`, `cmp-admin-api`, `cmp-worker`) nhưng không trùng tên workload (`cmp-backend-api`...).
+  Nên cạnh service → workload lấy từ `k8s.pod.name` trong span (API Tempo), không đoán theo tên.
+- Span tới Postgres có `net.peer.name`, nên nút ảo `postgres-cluster-pooler-pg-bouncer.postgres-cluster` nối được xuống Service.
+  Redis qua Sentinel ra tên master (`mymaster`), và `localhost` không nối được.
+- Celery hiện đúng là cạnh messaging `cmp-api → cmp-worker`. Chưa thấy span client HTTP tới OpenStack hay Keycloak: có thể `cmp-backend` chưa instrument thư viện HTTP.
+
+**Đo sau P2 (devtest, lần quét đầu 2026-11-30):**
+- 175 pod, 99 workload, 126 service k8s, 49 route, 3 service ứng dụng, 5 nút ảo.
+- Node chạy pgbouncer hỏng: 40 pod, 35 workload, 34 service k8s, 19 route, 3 service ứng dụng bị ảnh hưởng. Trước đó `blast` chỉ tới pod.
+- Sự cố cũ chưa hiện tầng ứng dụng, vì cạnh mới có `valid_from` sau lúc cảnh báo. Cần đo lại tỉ lệ trên sự cố mới.
 
 ## Các giai đoạn đề xuất
 

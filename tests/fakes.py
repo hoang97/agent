@@ -61,7 +61,16 @@ class Infra:
         # Topology: hàng của get nodes/pv -o custom-columns theo tên cột; volume của Cinder.
         self.k8s_nodes: list[dict] = []
         self.k8s_pvs: list[dict] = []
-        self.k8s_pods: dict[str, list[dict]] = {}  # namespace → hàng của get pods -o custom-columns
+        self.k8s_pods: dict[str, list[dict]] = {}  # namespace → pod {NAME, NODE, PVC, OWNERKIND, OWNER}, cho get pods -A -o jsonpath
+        self.k8s_svcs: list[tuple] = []  # (ns, tên, clusterIP)
+        self.k8s_eps: list[tuple] = []  # (ns, service, [pod])
+        self.k8s_routes: list[tuple] = []  # (ns, tên, [host], [(ns backend, tên backend)])
+        self.k8s_cut_all = False  # output của get ... -A vượt giới hạn: buộc đọc lại theo namespace
+        self.tempo_svc: list[tuple] = []  # (ns, tên, [cổng]) của service mang nhãn app.kubernetes.io/name=tempo
+        self.tempo_pods: dict[tuple, list[str]] = {}  # (ns, service.name) → resource k8s.pod.name trong span
+        self.tempo_forbidden = False
+        self.tempo_queries: list[str] = []
+        self.service_graph: list[dict] = []  # nhãn của traces_service_graph_request_total
         self.os_volumes = [{"id": "v1", "status": "in-use"}]
         self.hooks: list[dict] = []  # thân JSON webhook nhận được; hook_status giả lập máy nhận lỗi
         self.hook_status = 200
@@ -377,6 +386,8 @@ class Infra:
         if path == "/api/v1/query":
             if q.get("query") == "bad(":
                 return self._json({"status": "error", "errorType": "bad_data", "error": "parse error"}, 400)
+            if "traces_service_graph_request_total" in (q.get("query") or ""):
+                return ok({"resultType": "vector", "result": [{"metric": m, "value": [1, "12"]} for m in self.service_graph]})
             return ok({"resultType": "vector", "result": [{"metric": {"job": "api", "instance": f"i{i}"}, "value": [1, str(i)]} for i in range(3)]})
         if path == "/api/v1/query_range":
             values = [[1000 + 15 * i, str(i)] for i in range(100)]
@@ -577,6 +588,36 @@ def kubectl_runner(infra: "Infra"):
                 if not dry:
                     del deps[name]
                 return 0, f"deployment.apps/{name}\n" if as_name else f'deployment.apps "{name}" deleted{suffix}\n', "", False
+            case ["get", "ns", "-o", "jsonpath={.items[*].metadata.name}"]:
+                return 0, " ".join(sorted(set(infra.k8s_pods) | {r[0] for r in infra.k8s_svcs})), "", False
+            case ["get", "svc", "-A", "-l", "app.kubernetes.io/name=tempo", "-o", spec] if spec.startswith("jsonpath="):
+                return 0, "".join(f"{ns}|{n}|{' '.join(ports)}\n" for ns, n, ports in infra.tempo_svc), "", False
+            case ["get", "pods" | "svc" | "endpointslices" | "httproute" as res, *scope, "-o", spec] if spec.startswith("jsonpath=") and scope in (["-A"], []):
+                every = scope == ["-A"]
+                if res == "httproute" and getattr(infra, "k8s_no_gateway_api", False):
+                    return 1, "", 'error: the server doesn\'t have a resource type "httproute"', False
+                if res == "pods":
+                    rows = [(n, p["NAME"], p.get("NODE") or "", p.get("OWNERKIND") or "", p.get("OWNER") or "", " ".join((p.get("PVC") or "").split(",")))
+                            for n, pods in infra.k8s_pods.items() for p in pods]
+                elif res == "svc":
+                    rows = infra.k8s_svcs
+                elif res == "endpointslices":
+                    rows = [(n, svc, " ".join(pods)) for n, svc, pods in infra.k8s_eps]
+                else:
+                    rows = [(n, name, " ".join(hosts), "".join(f"{bn}/{bs}," for bn, bs in backs)) for n, name, hosts, backs in infra.k8s_routes]
+                text = "".join("|".join(map(str, r)) + "\n" for r in rows if every or r[0] == ns)
+                if every and infra.k8s_cut_all:
+                    text += "x" * 21000
+                return 0, text, "", False
+            case ["get", "--raw", path] if "/proxy/api/v2/search/tag/resource.k8s.pod.name/values" in path:
+                if infra.tempo_forbidden:
+                    return 1, "", 'Error from server (Forbidden): services "tempo:3200" is forbidden', False
+                from urllib.parse import parse_qs, urlsplit
+                q = parse_qs(urlsplit(path).query)["q"][0]
+                infra.tempo_queries.append(q)
+                m = re.search(r'service\.name="([^"]+)" && resource\.k8s\.namespace\.name="([^"]+)"', q)
+                values = infra.tempo_pods.get((m.group(2), m.group(1)), []) if m else []
+                return 0, json.dumps({"tagValues": [{"type": "string", "value": v} for v in values]}), "", False
             case ["get", "nodes" | "pv" | "pods", "-o", spec] if spec.startswith("custom-columns="):
                 cols = [c.split(":", 1)[0] for c in spec.removeprefix("custom-columns=").split(",")]
                 rows = {"nodes": infra.k8s_nodes, "pv": infra.k8s_pvs}.get(cmd[1]) or infra.k8s_pods.get(ns, [])

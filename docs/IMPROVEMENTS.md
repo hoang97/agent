@@ -621,3 +621,12 @@ Tham khảo web app của AWS DevOps Agent. Nguyên tắc: người dùng không
   không gắn tài khoản, nên trang đăng nhập cũng theo. Các tab khác đổi theo ngay. `theme.js` nạp trong `<head>` và đặt `data-theme` trước
   lần vẽ đầu, nên trang không nháy màu (CSP chặn script inline). Bảng màu tối chuyển từ `@media (prefers-color-scheme)` sang
   `:root[data-theme="dark"]`. Có thêm `color-scheme`, nên thanh cuộn và ô nhập gốc cũng đổi màu theo.
+
+## Đợt 56 — 2026-11-30: topology tầng ứng dụng (`TOPOLOGY-PLAN.md` giai đoạn E)
+
+- **Service graph từ trace:** Tempo trên devtest sinh metric `traces_service_graph_*` vào Prometheus (repo chart CMP, MR !816). aiops đọc
+  qua kết nối Prometheus: service gọi service (`cmp-api → cmp-worker` qua Celery), service gọi DB, cache (nút ảo nối xuống Service k8s theo DNS).
+- **Tầng Route, Ứng dụng, Service k8s, workload** trên đồ thị sự cố, trên tầng Pod. Pod nay quét cả cụm. Workload suy từ ownerRef của pod,
+  Service nối workload qua EndpointSlice, HTTPRoute nối Service. Thực thể ứng dụng phụ thuộc vào phần đang vẽ hiện với vai trò `impact`.
+- **Khoanh vùng ảnh hưởng** (thẻ Mức độ) đi tới workload, route và service ứng dụng. Ví dụ một worker devtest: 40 pod, 35 workload, 19 route, 3 service.
+- Cảnh báo có nhãn `deployment`/`statefulset`/`daemonset` gắn được vào workload. Bước điều tra `describe deploy …` nối được vào 5 Whys.

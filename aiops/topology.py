@@ -6,6 +6,9 @@ best effort: không thấy trường của admin thì ghi tầng đó bị bỏ 
 
 Topology đã lưu không phải fact: cạnh chỉ tin cậy tại t khi khoảng hiệu lực bao trùm t và lần thấy gần nhất đủ gần t theo loại cạnh.
 Cạnh chưa đủ tin thì kèm lệnh đọc trực tiếp để agent kiểm chứng qua gateway (bước S<n> mới là căn cứ).
+
+Tầng ứng dụng (giai đoạn E): cạnh service → service lấy từ service graph của Tempo (metric trong Prometheus), service → workload từ
+k8s.pod.name trong span (đọc API Tempo qua API server), workload và service k8s suy từ ownerRef của pod và EndpointSlice.
 """
 from __future__ import annotations
 
@@ -23,17 +26,32 @@ log = logging.getLogger("aiops.topology")
 
 FULL_HOURS = 6  # không có sự cố
 INCIDENT_MINUTES = 15  # có sự cố mở sau lần quét gần nhất mà lần đó đã cách quá chừng này thì quét lại một lần
-TEMPLATES = ("k8s", "openstack")
+TEMPLATES = ("k8s", "openstack", "prometheus")
+ORDER = {"openstack": 0, "k8s": 1, "prometheus": 2}  # cạnh node → máy ảo cần máy ảo đã có; tầng ứng dụng cần pod, service k8s đã có
 SAFE = re.compile(r"^[\w.:/@+\-]{1,128}$")  # tên do người đặt (VM, volume) có thể chứa chữ tự do: không khớp thì không đưa cho model
 # Cạnh tin được bao lâu sau lần thấy gần nhất (giờ), theo tốc độ thay đổi; đề xuất, chờ người vận hành từng tầng xác nhận.
 TRUST_HOURS = {("k8s.node", "member_of"): 24 * 7, ("k8s.pod", "runs_on"): 0.25, ("k8s.pod", "uses"): 0.25, ("k8s.node", "runs_on"): 24, ("k8s.pvc", "uses"): 24, ("k8s.pv", "uses"): 24,
                ("os.server", "member_of"): 24 * 7, ("os.server", "uses"): FULL_HOURS + 1, ("os.server", "runs_on"): FULL_HOURS + 1,
-               ("os.volume", "runs_on"): FULL_HOURS + 1}
-DOWN = ("runs_on", "uses")  # đi xuống tầng dưới
+               ("os.volume", "runs_on"): FULL_HOURS + 1,
+               ("k8s.workload", "runs_on"): 0.25, ("k8s.service", "uses"): 24, ("app.route", "uses"): 24, ("app.peer", "uses"): 24,
+               ("app.service", "calls"): FULL_HOURS + 1, ("app.service", "runs_on"): 24}
+DOWN = ("runs_on", "uses", "calls")  # đi xuống tầng dưới; calls: bên gọi phụ thuộc bên bị gọi
 NODE_COLS = ("NAME:.metadata.name,PROVIDER:.spec.providerID,IP:.status.addresses[?(@.type==\"InternalIP\")].address,"
              "READY:.status.conditions[?(@.type==\"Ready\")].status")
-POD_COLS = "NAME:.metadata.name,NODE:.spec.nodeName,PVC:.spec.volumes[*].persistentVolumeClaim.claimName,PHASE:.status.phase"
-MAX_POD_NAMESPACES = 10
+# jsonpath nối bằng | thay custom-columns: custom-columns đệm khoảng trắng nên danh sách cả cụm vượt giới hạn output 20k ký tự.
+POD_PATH = (r'{range .items[*]}{.metadata.namespace}|{.metadata.name}|{.spec.nodeName}|{.metadata.ownerReferences[0].kind}|'
+            r'{.metadata.ownerReferences[0].name}|{.spec.volumes[*].persistentVolumeClaim.claimName}{"\n"}{end}')
+SVC_PATH = r'{range .items[*]}{.metadata.namespace}|{.metadata.name}|{.spec.clusterIP}{"\n"}{end}'
+EPS_PATH = r'{range .items[*]}{.metadata.namespace}|{.metadata.labels.kubernetes\.io/service-name}|{.endpoints[*].targetRef.name}{"\n"}{end}'
+ROUTE_PATH = (r'{range .items[*]}{.metadata.namespace}|{.metadata.name}|{.spec.hostnames[*]}|'
+              r'{range .spec.rules[*].backendRefs[*]}{.namespace}/{.name},{end}{"\n"}{end}')
+TEMPO_PATH = r'{range .items[*]}{.metadata.namespace}|{.metadata.name}|{.spec.ports[*].port}{"\n"}{end}'
+TEMPO_PORT = "3200"  # http_listen_port mặc định của Tempo
+MAX_NAMESPACES = 100
+WORKLOAD_KINDS = {"ReplicaSet": "deployment", "StatefulSet": "statefulset", "DaemonSet": "daemonset", "Cluster": "cluster"}  # Cluster: CloudNativePG
+SERVICE_GRAPH = ("sum by (client, server, connection_type, client_k8s_namespace_name, server_k8s_namespace_name) "
+                 f"(increase(traces_service_graph_request_total[{FULL_HOURS}h])) > 0")
+MAX_GRAPH_EDGES = 200
 PV_COLS = ("NAME:.metadata.name,DRIVER:.spec.csi.driver,HANDLE:.spec.csi.volumeHandle,CINDER:.spec.cinder.volumeID,"
            "NS:.spec.claimRef.namespace,CLAIM:.spec.claimRef.name,SC:.spec.storageClassName,STATUS:.status.phase")
 UUID = re.compile(r"[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}|[0-9a-z]{1,64}", re.I)
@@ -196,33 +214,203 @@ def _scan_k8s(conn, tenant_id: str, row: dict) -> _Scan:
         if p.get("NS") and p.get("CLAIM"):
             s.edge(s.entity(f"k8s.pvc:{c}/{p['NS']}/{p['CLAIM']}", "k8s.pvc", p["CLAIM"], namespace=p["NS"]), "uses", pid)
     s.layers["k8s"] = "ok" if not partial else "một phần: danh sách node bị cắt"
-    for ns in _incident_namespaces(conn, tenant_id):
-        try:
-            out = _call(conn, tenant_id, row, "kubectl_read", {"command": f"get pods -n {ns} -o " + shlex.quote(f"custom-columns={POD_COLS}")})
-        except TopologyError as exc:
-            s.layers[f"pod:{ns}"] = f"lỗi: {exc}"
-            continue
-        if "đã cắt" not in (out.get("stdout") or ""):
-            s.complete_prefix.append(("k8s.pod", f"k8s.pod:{c}/{ns}/"))
-        for p in _columns(out.get("stdout")):
-            pid = s.entity(f"k8s.pod:{c}/{ns}/{p['NAME']}", "k8s.pod", p["NAME"], namespace=ns, phase=p.get("PHASE"))
-            if p.get("NODE"):
-                s.edge(pid, "runs_on", f"k8s.node:{c}/{p['NODE']}")
-            for claim in (p.get("PVC") or "").split(","):
-                if claim:
-                    s.edge(pid, "uses", f"k8s.pvc:{c}/{ns}/{claim}")
+    _scan_workloads(conn, tenant_id, row, s, c)
     return s
 
 
-def _incident_namespaces(conn, tenant_id: str) -> list[str]:
-    """Namespace của cảnh báo đang bắn thuộc sự cố đang mở: pod chỉ quét ở đây (đổi nhanh, quét cả cụm thì tốn)."""
-    out = []
-    for r in conn.execute("SELECT a.labels FROM alert_event a JOIN incident i ON i.id=a.incident_id WHERE a.tenant_id=? AND i.status='open' "
-                          "AND a.status='firing' ORDER BY a.last_seen DESC LIMIT 200", (tenant_id,)):
-        ns = _safe(json.loads(r["labels"]).get("namespace"))
-        if ns and ns not in out and re.fullmatch(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?", ns):
-            out.append(ns)
-    return out[:MAX_POD_NAMESPACES]
+def _rows(conn, tenant_id: str, row: dict, resource: str, path: str, fields: int) -> tuple[list[list[str]], list[str] | None]:
+    """Hàng (đã tách theo |) của get <resource> cả cụm; bị cắt thì đọc lại từng namespace.
+    (hàng, None nếu cả cụm đủ, hoặc danh sách namespace đã đọc đủ)."""
+    spec = shlex.quote(f"jsonpath={path}")
+    out = _call(conn, tenant_id, row, "kubectl_read", {"command": f"get {resource} -A -o {spec}"}).get("stdout") or ""
+    split = lambda text: [(l.split("|") + [""] * fields)[:fields] for l in text.splitlines() if l.count("|") >= fields - 1]
+    if "đã cắt" not in out:
+        return split(out), None
+    names = _call(conn, tenant_id, row, "kubectl_read", {"command": "get ns -o " + shlex.quote("jsonpath={.items[*].metadata.name}")}).get("stdout") or ""
+    rows, complete = [], []
+    for ns in [n for n in names.split() if re.fullmatch(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?", n)][:MAX_NAMESPACES]:
+        text = _call(conn, tenant_id, row, "kubectl_read", {"command": f"get {resource} -n {ns} -o {spec}"}).get("stdout") or ""
+        if "đã cắt" not in text:
+            complete.append(ns)
+        rows += split(text)
+    return rows, complete
+
+
+def _complete(s: _Scan, c: str, types: tuple[str, ...], scope: list[str] | None) -> None:
+    for t in types:
+        if scope is None:
+            s.complete.add(t)
+        else:
+            s.complete_prefix += [(t, f"{t}:{c}/{ns}/") for ns in scope]
+
+
+def _workload(kind: str, name: str) -> tuple[str, str] | None:
+    """(loại, tên) của workload sở hữu pod; ReplicaSet của Deployment tên là <deployment>-<pod-template-hash>. Job, Node: không tính."""
+    k = WORKLOAD_KINDS.get(kind)
+    if not k or not _safe(name):
+        return None
+    return k, (name.rsplit("-", 1)[0] if kind == "ReplicaSet" and "-" in name else name)
+
+
+def _scan_workloads(conn, tenant_id: str, row: dict, s: _Scan, c: str) -> None:
+    """Pod cả cụm (cạnh pod → node, pod → PVC), workload suy từ ownerRef, service k8s nối workload qua EndpointSlice, HTTPRoute → service."""
+    try:
+        pods, scope = _rows(conn, tenant_id, row, "pods", POD_PATH, 6)
+    except TopologyError as exc:
+        s.layers["pod"] = f"lỗi: {exc}"
+        return
+    _complete(s, c, ("k8s.pod", "k8s.workload"), scope)
+    owner: dict[tuple[str, str], str] = {}
+    for ns, name, node, okind, oname, pvcs in pods:
+        if not _safe(ns) or not _safe(name):
+            continue
+        pid = s.entity(f"k8s.pod:{c}/{ns}/{name}", "k8s.pod", name, namespace=ns)
+        if _safe(node):
+            s.edge(pid, "runs_on", f"k8s.node:{c}/{node}")
+        for claim in pvcs.split():
+            if _safe(claim):
+                s.edge(pid, "uses", f"k8s.pvc:{c}/{ns}/{claim}")
+        w = _workload(okind, oname)
+        if w:
+            wid = s.entity(f"k8s.workload:{c}/{ns}/{w[0]}/{w[1]}", "k8s.workload", w[1], namespace=ns, kind=w[0])
+            s.edge(wid, "runs_on", pid)
+            owner[(ns, name)] = wid
+    s.layers["pod"] = "ok" if scope is None else f"một phần: đọc theo namespace, {len(scope)} namespace đủ"
+    try:
+        svcs, sscope = _rows(conn, tenant_id, row, "svc", SVC_PATH, 3)
+        eps, _ = _rows(conn, tenant_id, row, "endpointslices", EPS_PATH, 3)
+    except TopologyError as exc:
+        s.layers["service"] = f"lỗi: {exc}"
+        return
+    _complete(s, c, ("k8s.service",), sscope)
+    for ns, name, ip in svcs:
+        if _safe(ns) and _safe(name):
+            s.entity(f"k8s.service:{c}/{ns}/{name}", "k8s.service", name, namespace=ns, ip=ip if _safe(ip) and ip != "None" else None)
+    for ns, svc, targets in eps:
+        sid = f"k8s.service:{c}/{ns}/{svc}"
+        for pod in targets.split():
+            if sid in s.entities and (ns, pod) in owner:
+                s.edge(sid, "uses", owner[(ns, pod)])
+    s.layers["service"] = "ok"
+    try:
+        routes, rscope = _rows(conn, tenant_id, row, "httproute", ROUTE_PATH, 4)
+    except TopologyError as exc:
+        s.layers["route"] = f"bỏ qua: {exc}"[:200]  # cụm không cài Gateway API
+        return
+    _complete(s, c, ("app.route",), rscope)
+    for ns, name, hosts, backs in routes:
+        if not _safe(ns) or not _safe(name):
+            continue
+        rid = s.entity(f"app.route:{c}/{ns}/{name}", "app.route", name, namespace=ns, hosts=[h for h in hosts.split() if _safe(h)][:5])
+        for ref in backs.split(","):
+            bns, _, bname = ref.partition("/")
+            target = f"k8s.service:{c}/{bns or ns}/{bname}"
+            if bname and target in s.entities:
+                s.edge(rid, "uses", target)
+    s.layers["route"] = "ok"
+
+
+def _peer_service(conn, tenant_id: str, name: str) -> tuple[str | None, str]:
+    """Service k8s ứng với tên nút ảo của service graph: DNS <svc>.<ns>[.svc...] (api) hoặc ClusterIP (match, IP có thể đã cấp lại)."""
+    host = name.rsplit(":", 1)[0] if name.count(":") == 1 else name
+    try:
+        ipaddress.ip_address(host)
+        for r in conn.execute("SELECT id, attrs FROM topo_entity WHERE tenant_id=? AND type='k8s.service' AND gone_at IS NULL", (tenant_id,)):
+            if json.loads(r["attrs"]).get("ip") == host:
+                return r["id"], "match"
+        return None, ""
+    except ValueError:
+        pass
+    parts = host.split(".")
+    if len(parts) < 2 or (len(parts) > 2 and parts[2] != "svc"):
+        return None, ""
+    r = conn.execute("SELECT id FROM topo_entity WHERE tenant_id=? AND type='k8s.service' AND gone_at IS NULL AND id LIKE ? ORDER BY id LIMIT 1",
+                     (tenant_id, f"k8s.service:%/{parts[1]}/{parts[0]}")).fetchone()
+    return (r["id"], "api") if r else (None, "")
+
+
+def _tempo(conn, tenant_id: str) -> tuple[dict, str, str] | None:
+    """(kết nối k8s, namespace, tên service) của Tempo; đọc API của nó qua services/proxy của API server."""
+    for row in sources(conn, tenant_id):
+        if row["template"] != "k8s":
+            continue
+        try:
+            out = _call(conn, tenant_id, row, "kubectl_read", {"command": "get svc -A -l app.kubernetes.io/name=tempo -o " + shlex.quote(f"jsonpath={TEMPO_PATH}")})
+        except TopologyError:
+            continue
+        for line in (out.get("stdout") or "").splitlines():
+            ns, _, rest = line.partition("|")
+            name, _, ports = rest.partition("|")
+            if _safe(ns) and _safe(name) and TEMPO_PORT in ports.split():
+                return row, ns, name
+    return None
+
+
+def _service_pods(conn, tenant_id: str, tempo: tuple[dict, str, str], ns: str, name: str) -> list[str]:
+    """Tên pod (resource k8s.pod.name) đã gửi span của service trong chu kỳ quét."""
+    from urllib.parse import quote
+    row, tns, tname = tempo
+    q = quote(f'{{resource.service.name="{name}" && resource.k8s.namespace.name="{ns}"}}', safe="")
+    end = int(db.now().timestamp())
+    path = (f"/api/v1/namespaces/{tns}/services/{tname}:{TEMPO_PORT}/proxy/api/v2/search/tag/resource.k8s.pod.name/values"
+            f"?q={q}&start={end - FULL_HOURS * 3600}&end={end}")
+    out = _call(conn, tenant_id, row, "kubectl_read", {"command": "get --raw " + shlex.quote(path)})
+    try:
+        values = json.loads(out.get("stdout") or "{}").get("tagValues") or []
+    except ValueError:
+        return []
+    return [v.get("value") for v in values if isinstance(v, dict) and _safe(v.get("value"))][:50]
+
+
+def _scan_app(conn, tenant_id: str, row: dict) -> _Scan:
+    """Tầng ứng dụng từ service graph của Tempo trong Prometheus: service gọi service hoặc nút ảo (DB, cache, service chưa instrument).
+    Không có metric thì tầng này bị bỏ qua, các tầng khác vẫn dựng."""
+    s, p = _Scan(row["name"]), row["name"]
+    out = _call(conn, tenant_id, row, "query", {"expr": SERVICE_GRAPH, "limit": MAX_GRAPH_EDGES})
+    series = out.get("series") or []
+    if not series:
+        s.layers["app"] = "bỏ qua: không có metric traces_service_graph_request_total (Tempo chưa bật metrics-generator)"
+        return s
+    if (out.get("total_series") or 0) <= MAX_GRAPH_EDGES:
+        s.complete.update({"app.service", "app.peer"})
+    services: dict[str, tuple[str, str]] = {}
+    for x in series:
+        m = x.get("metric") or {}
+        client, cns = _safe(m.get("client")), _safe(m.get("client_k8s_namespace_name"))
+        server, sns = _safe(m.get("server")), _safe(m.get("server_k8s_namespace_name"))
+        if not client or not cns or not server:  # bên gọi là nút ảo (user, service chưa instrument): không biết thực thể
+            continue
+        cid = s.entity(f"app.service:{p}/{cns}/{client}", "app.service", client, namespace=cns)
+        services[cid] = (cns, client)
+        if sns:
+            sid = s.entity(f"app.service:{p}/{sns}/{server}", "app.service", server, namespace=sns)
+            services[sid] = (sns, server)
+        else:
+            sid = s.entity(f"app.peer:{p}/{server}", "app.peer", server, kind=_safe(m.get("connection_type")) or "virtual")
+            svc, how = _peer_service(conn, tenant_id, server)
+            if svc:
+                s.edge(sid, "uses", svc, how)
+        s.edge(cid, "calls", sid, "trace")
+    s.layers["app"] = "ok" if "app.service" in s.complete else f"một phần: service graph có hơn {MAX_GRAPH_EDGES} cạnh"
+    tempo = _tempo(conn, tenant_id)
+    if tempo is None:
+        s.layers["tempo"] = "bỏ qua: không thấy service Tempo (nhãn app.kubernetes.io/name=tempo) trên kết nối k8s"
+        return s
+    for sid, (ns, name) in services.items():
+        try:
+            pods = _service_pods(conn, tenant_id, tempo, ns, name)
+        except TopologyError as exc:
+            s.layers["tempo"] = f"bỏ qua: không đọc được API Tempo ({exc})"[:300]
+            return s
+        workloads = set()
+        for pod in pods:
+            for r in conn.execute("SELECT e.src FROM topo_edge e WHERE e.tenant_id=? AND e.rel='runs_on' AND e.valid_to IS NULL AND e.src LIKE 'k8s.workload:%' "
+                                  "AND e.dst LIKE ?", (tenant_id, f"k8s.pod:%/{ns}/{pod}")):
+                workloads.add(r["src"])
+        for w in workloads:
+            s.edge(sid, "runs_on", w, "trace")
+    s.layers["tempo"] = "ok"
+    return s
 
 
 def _store(conn, tenant_id: str, scan: _Scan, now: str) -> dict:
@@ -263,9 +451,9 @@ def _store(conn, tenant_id: str, scan: _Scan, now: str) -> dict:
 
 def sources(conn, tenant_id: str) -> list[dict]:
     from .connections import _row
-    rows = conn.execute("SELECT * FROM connection WHERE tenant_id=? AND status='active' AND scope='tenant' AND template IN ('k8s','openstack') "
-                        "ORDER BY template DESC, name", (tenant_id,)).fetchall()  # openstack trước: cạnh node → máy ảo cần máy ảo đã có
-    return [_row(r) for r in rows]
+    rows = conn.execute(f"SELECT * FROM connection WHERE tenant_id=? AND status='active' AND scope='tenant' AND template IN ({','.join('?' * len(TEMPLATES))}) "
+                        "ORDER BY name", (tenant_id, *TEMPLATES)).fetchall()
+    return sorted((_row(r) for r in rows), key=lambda r: ORDER[r["template"]])
 
 
 def scan(conn, tenant_id: str, reason: str = "manual") -> dict:
@@ -273,7 +461,7 @@ def scan(conn, tenant_id: str, reason: str = "manual") -> dict:
     result = {}
     for row in sources(conn, tenant_id):
         try:
-            sc = (_scan_openstack if row["template"] == "openstack" else _scan_k8s)(conn, tenant_id, row)
+            sc = {"openstack": _scan_openstack, "k8s": _scan_k8s, "prometheus": _scan_app}[row["template"]](conn, tenant_id, row)
         except TopologyError as exc:
             result[row["name"]] = {"status": "error", "error": str(exc)}
             continue
@@ -365,7 +553,25 @@ def _verify(eid: str, source: str | None) -> dict | None:
             return {"tool": f"{conn_name}.kubectl_read", "args": {"command": f"get pvc {pvc} -n {ns} -o wide"}}
         if kind in ("k8s.node", "k8s.pv"):
             return {"tool": f"{conn_name}.kubectl_read", "args": {"command": f"get {kind[4:]} {rest} -o wide"}}
+        ns, _, name = rest.partition("/")
+        if kind == "k8s.workload":
+            wkind, _, wname = name.partition("/")
+            return {"tool": f"{conn_name}.kubectl_read", "args": {"command": f"get {wkind} {wname} -n {ns} -o wide"}}
+        if kind == "k8s.service":
+            return {"tool": f"{conn_name}.kubectl_read", "args": {"command": f"get endpointslices -n {ns} -l kubernetes.io/service-name={name} -o wide"}}
         return None
+    if kind == "app.route":
+        conn_name, _, rest = key.partition("/")
+        ns, _, name = rest.partition("/")
+        return {"tool": f"{conn_name}.kubectl_read", "args": {"command": f"get httproute {name} -n {ns} -o wide"}}
+    if kind in ("app.service", "app.peer"):
+        prom, _, rest = key.partition("/")
+        if kind == "app.service":
+            ns, _, name = rest.partition("/")
+            sel = f'client="{name}",client_k8s_namespace_name="{ns}"'
+        else:
+            sel = f'server="{rest}"'
+        return {"tool": f"{prom}.query", "args": {"expr": f"sum by (client, server) (increase(traces_service_graph_request_total{{{sel}}}[15m]))"}}
     if not source:
         return None
     if kind == "os.server":
@@ -404,6 +610,11 @@ def start_points(conn, tenant_id: str, labels: dict) -> tuple[list[str], list[di
     if pod and ns and not found:
         found += [r["id"] for r in conn.execute("SELECT id FROM topo_entity WHERE tenant_id=? AND type='k8s.pod' AND gone_at IS NULL AND id LIKE ?",
                                                 (tenant_id, f"k8s.pod:%/{ns}/{pod}"))]
+    for key in ("deployment", "statefulset", "daemonset"):  # kube-state-metrics: KubeDeploymentReplicasMismatch, KubeStatefulSetReplicasMismatch...
+        w = _safe(labels.get(key))
+        if w and ns and not found:
+            found += [r["id"] for r in conn.execute("SELECT id FROM topo_entity WHERE tenant_id=? AND type='k8s.workload' AND gone_at IS NULL AND id LIKE ?",
+                                                    (tenant_id, f"k8s.workload:%/{ns}/{key}/{w}"))]
     if pod and ns and not node and not found:
         for row in sources(conn, tenant_id):
             if row["template"] == "k8s":
@@ -425,7 +636,7 @@ def _edges_at(conn, tenant_id: str, src: str, t: datetime, rels=DOWN) -> list:
 def _walk(conn, tenant_id: str, starts: list[str], t: datetime, depth: int, ents: dict) -> tuple[list[dict], set, list[dict]]:
     """Đi xuống tầng dưới từ starts tại t: (cạnh kèm mức tin, thực thể đã qua, lệnh đọc lại cho cạnh gợi ý)."""
     chain, seen, frontier, reads = [], set(starts), list(starts), []
-    for _ in range(max(1, min(depth, 6))):
+    for _ in range(max(1, min(depth, 9))):
         nxt = []
         for src in frontier:
             for e in _edges_at(conn, tenant_id, src, t):
@@ -489,13 +700,16 @@ def changes(conn, tenant_id: str, start: str, end: str, limit: int = 30) -> list
 # ---------- sự cố: đồ thị phần bị ảnh hưởng, nghi gây lỗi, khoanh vùng ----------
 
 # Tầng vẽ từ trên xuống; nhánh lưu trữ (PVC → PV → volume → backend) song song với nhánh tính toán.
-LAYER = {"k8s.cluster": 0, "k8s.pod": 1, "k8s.node": 2, "k8s.pvc": 2, "os.server": 3, "k8s.pv": 3, "os.volume": 4, "os.hypervisor": 5, "os.backend": 5}
-LAYER_NAMES = ["Cluster", "Pod", "Node, PVC", "Máy ảo, PV", "Volume", "Hạ tầng: host, backend lưu trữ"]
+LAYER = {"k8s.cluster": 0, "app.route": 1, "app.service": 2, "app.peer": 2, "k8s.service": 3, "k8s.workload": 3, "k8s.pod": 4, "k8s.node": 5,
+         "k8s.pvc": 5, "os.server": 6, "k8s.pv": 6, "os.volume": 7, "os.hypervisor": 8, "os.backend": 8}
+LAYER_NAMES = ["Cluster", "Route", "Ứng dụng", "Service k8s, workload", "Pod", "Node, PVC", "Máy ảo, PV", "Volume", "Hạ tầng: host, backend lưu trữ"]
 TYPE_LABEL = {"k8s.cluster": "cluster", "k8s.pod": "pod", "k8s.node": "node", "k8s.pvc": "PVC", "k8s.pv": "PV", "os.server": "máy ảo",
-              "os.volume": "volume", "os.hypervisor": "host", "os.backend": "backend lưu trữ", "os.project": "project"}
+              "os.volume": "volume", "os.hypervisor": "host", "os.backend": "backend lưu trữ", "os.project": "project", "app.route": "route",
+              "app.service": "service ứng dụng", "app.peer": "phụ thuộc (DB, cache, service ngoài)", "k8s.service": "service k8s", "k8s.workload": "workload"}
+UP_DEPTH = 8  # node → pod → workload → service k8s → route, hoặc workload → service ứng dụng → bên gọi
 SPECIFIC_SHARE = 0.8  # cùng hit >= 2; chưa kiểm trên sự cố thật
-_UP = ("WITH RECURSIVE up(id, d) AS (SELECT ?, 0 UNION SELECT e.src, up.d + 1 FROM topo_edge e JOIN up ON e.dst = up.id "
-       "WHERE e.tenant_id = ? AND e.rel IN ('runs_on','uses') AND e.valid_from <= ? AND (e.valid_to IS NULL OR e.valid_to > ?) AND up.d < 5) "
+_UP = (f"WITH RECURSIVE up(id, d) AS (SELECT ?, 0 UNION SELECT e.src, up.d + 1 FROM topo_edge e JOIN up ON e.dst = up.id "
+       f"WHERE e.tenant_id = ? AND e.rel IN ('runs_on','uses','calls') AND e.valid_from <= ? AND (e.valid_to IS NULL OR e.valid_to > ?) AND up.d < {UP_DEPTH}) "
        "SELECT DISTINCT t.id, t.type FROM up JOIN topo_entity t ON t.tenant_id = ? AND t.id = up.id WHERE up.d > 0")
 
 
@@ -510,7 +724,7 @@ def _get(conn, tenant_id: str, ids) -> dict:
 
 
 def above(conn, tenant_id: str, eid: str, t: datetime) -> list[tuple[str, str]]:
-    """Mọi thực thể phụ thuộc (trực tiếp hay gián tiếp, tới 5 tầng) vào eid tại t: (id, type)."""
+    """Mọi thực thể phụ thuộc (trực tiếp hay gián tiếp, tới UP_DEPTH bước) vào eid tại t: (id, type)."""
     return [(r["id"], r["type"]) for r in conn.execute(_UP, (eid, tenant_id, db.iso(t), db.iso(t), tenant_id))]
 
 
@@ -533,6 +747,8 @@ def specific(conn, tenant_id: str, eid: str, alerted: set[str], alerting: set[st
 
 _KIND = {"node": "k8s.node", "nodes": "k8s.node", "no": "k8s.node", "pv": "k8s.pv", "persistentvolume": "k8s.pv", "pvc": "k8s.pvc",
          "persistentvolumeclaim": "k8s.pvc", "pod": "k8s.pod", "pods": "k8s.pod", "po": "k8s.pod"}
+_WORKLOAD = {"deploy": "deployment", "deployment": "deployment", "deployments": "deployment", "sts": "statefulset", "statefulset": "statefulset",
+             "statefulsets": "statefulset", "ds": "daemonset", "daemonset": "daemonset", "daemonsets": "daemonset"}
 
 
 def step_entities(tool: str, args) -> list[str]:
@@ -556,6 +772,10 @@ def step_entities(tool: str, args) -> list[str]:
     out = []
     for n in names:
         k, _, name = n.partition("/") if "/" in n else (kind, "", n)
+        wk = _WORKLOAD.get((k or "").split(".")[0])
+        if wk and ns and _safe(name):
+            out.append(f"k8s.workload:{conn_name}/{ns}/{wk}/{name}")
+            continue
         typ = _KIND.get((k or "").split(".")[0])
         if not typ or not _safe(name):
             continue
@@ -644,7 +864,7 @@ def incident_view(conn, tenant_id: str, incident_id: str) -> dict:
     ents = _get(conn, tenant_id, starts)
     chain, walked, chains, reads = [], {}, {}, []
     for s in starts:
-        c, seen, rd = _walk(conn, tenant_id, [s], t, 5, ents)
+        c, seen, rd = _walk(conn, tenant_id, [s], t, 8, ents)
         chain += c
         walked[s], chains[s] = seen, c
         reads += [x for x in rd if all(x["args"] != y["args"] for y in reads)]
@@ -654,6 +874,8 @@ def incident_view(conn, tenant_id: str, incident_id: str) -> dict:
     edges = {}
     for e in chain:
         edges[(e["from"], e["to"])] = {"from": e["from"], "to": e["to"], "rel": e["rel"], "trust": e["trust"], "why": e["why"]}
+    impact = _impact(conn, tenant_id, shown, t, edges)
+    shown |= impact
     # Bức tranh chung: cluster của node, và những thứ khác cùng dùng các thực thể đang vẽ (gộp thành nhóm, trừ cái đang có cảnh báo).
     aggregates, other_nodes = [], set()
     for n in [x for x in list(shown) if x.startswith("k8s.node:")]:
@@ -704,7 +926,7 @@ def incident_view(conn, tenant_id: str, incident_id: str) -> dict:
         ty = eid.split(":", 1)[0]
         r = info.get(eid)
         role = ("suspect" if eid in sus["ids"] else "alert" if eid in mine else "other_alert" if eid in other_nodes
-                else "common" if eid in common else "path")
+                else "common" if eid in common else "impact" if eid in impact else "path")
         nodes.append({"id": eid, "type": ty, "type_label": TYPE_LABEL.get(ty, ty), "layer": LAYER.get(ty, 3), "role": role,
                       "label": r["name"] if r else eid.split(":", 1)[1].rsplit("/", 1)[-1][:40], "alerts": sorted(set(mine.get(eid, []) + others.get(eid, []))),
                       "incident": other_inc.get(eid) if role == "other_alert" else None, "gone": bool(r and r["gone_at"]),
@@ -718,6 +940,33 @@ def incident_view(conn, tenant_id: str, incident_id: str) -> dict:
             "blast": blast(conn, tenant_id, sus["ids"][0], t) if sus["ids"] else None,
             "unmapped": unmapped, "verify": reads[:8], "last_scan": last["started_at"],
             "skipped_layers": {f"{src}:{layer}": text for src, r in last["sources"].items() for layer, text in (r.get("layers") or {}).items() if text != "ok"}}
+
+
+IMPACT_FROM = ("k8s.pod", "k8s.workload", "k8s.service", "app.peer", "app.service")
+IMPACT_TO = ("k8s.workload", "k8s.service", "app.route", "app.service", "app.peer")
+MAX_IMPACT = 30
+
+
+def _impact(conn, tenant_id: str, shown: set, t: datetime, edges: dict) -> set:
+    """Tầng ứng dụng phụ thuộc vào phần đang vẽ (đi ngược lên từ pod, workload, service k8s, nút ảo): workload, service, route bị ảnh hưởng.
+    Không đi lên từ node: mọi pod trên node đã gộp thành nhóm có đếm."""
+    found, frontier = set(), [x for x in shown if x.split(":", 1)[0] in IMPACT_FROM]
+    for _ in range(4):
+        nxt = []
+        for i in range(0, len(frontier), 500):
+            part = frontier[i:i + 500]
+            for e in conn.execute(f"SELECT e.*, t.type FROM topo_edge e JOIN topo_entity t ON t.tenant_id=e.tenant_id AND t.id=e.src WHERE e.tenant_id=? "
+                                  f"AND e.dst IN ({','.join('?' * len(part))}) AND e.rel IN ('runs_on','uses','calls') AND e.valid_from<=? "
+                                  "AND (e.valid_to IS NULL OR e.valid_to>?) ORDER BY e.id", (tenant_id, *part, db.iso(t), db.iso(t))):
+                if e["type"] not in IMPACT_TO or len(found) >= MAX_IMPACT and e["src"] not in found:
+                    continue
+                ok, why = trust(e, e["type"], t)
+                edges.setdefault((e["src"], e["dst"]), {"from": e["src"], "to": e["dst"], "rel": e["rel"], "trust": "tin cậy" if ok else "gợi ý", "why": why})
+                if e["src"] not in shown and e["src"] not in found:
+                    found.add(e["src"])
+                    nxt.append(e["src"])
+        frontier = nxt
+    return found
 
 
 # ---------- gom cảnh báo theo tầng dưới chung (giai đoạn B3) ----------
