@@ -37,19 +37,21 @@ Chỉ frontend.
 
 ### 2. Tự bổ sung KU dễ dàng
 
-- **Một form chung `kuForm({ prefill, submit })`** dùng ở trang tri thức, nút "Lưu vào tri thức" trong chat và chi tiết thực thể trên đồ thị.
+- **Một form chung `kuForm({ prefill, save, free, canActivate })`** dùng ở trang tri thức, nút "Lưu vào tri thức" trong chat và chi tiết thực thể trên đồ thị.
   Gồm: loại (nhãn tiếng Việt kèm một dòng giải thích và placeholder ví dụ theo loại, vd. quy ước "Luôn/Không bao giờ…", thủ tục là các bước),
   phạm vi (cả nhóm qua cổng duyệt / chỉ mình tôi), tiêu đề, nội dung `textarea`, "Áp dụng khi", thực thể dạng chip có gợi ý từ thực thể đã có.
   Bản nháp được nhớ (`persist`) như hiện nay. Chat vẫn gửi qua `/api/episodes/{id}/knowledge` để giữ nguồn episode và mức tin.
-- **Báo trùng khi đang gõ**: `GET /api/ku/similar?text=` (debounce ~400 ms) trả tối đa 3 KU active/candidate mà người dùng nhìn thấy, xếp theo
-  `cosine(embed(...))` cộng điểm thực thể chung (như `topic_peers`), có ngưỡng chọn trên dữ liệu thật. Form hiện "Có vẻ đã có: …" với nút
-  mở KU đó; với KU active còn có "Xác nhận KU này" (tăng `helpful_cnt`) thay vì thêm bản mới.
+- **Báo trùng khi đang gõ**: `GET /api/ku/similar?text=` (debounce 400 ms) trả tối đa 3 KU active/candidate mà người dùng nhìn thấy, xếp theo
+  `cosine(embed(...))` (`knowledge.similar`, ngưỡng 0,3). Từ 0,45 form ghi "có thể trùng": đo trên KU mẫu, cùng ý viết khác được 0,45–0,65.
+  Bỏ ý "Xác nhận KU này" (tăng `helpful_cnt`): `helpful_cnt` là phản hồi từ episode, bấm tay sẽ làm sai số đó.
 - **Viết tự do**: chế độ "Viết vài ý, để AI tách" gửi đoạn chữ qua đường `/api/knowledge/sources` sẵn có (Curator tách và gộp với KU đã có),
   không cần API mới. Kết quả hiện ngay dưới form khi đọc xong.
 - **Lối vào**: nút "+ Thêm tri thức" trên thanh tab con của mục Tri thức (mọi tab, mở form trong ngăn trên cùng), phím `n`; chi tiết thực thể
   có "Thêm tri thức về {thực thể}" điền sẵn thực thể; trạng thái rỗng của Kho có lời mời thêm.
-- **Sau khi lưu**: báo rõ KU đi đâu (ứng viên chờ duyệt / ký ức riêng có hiệu lực ngay) kèm nút mở KU. Admin có thêm ô
-  "Chấp nhận luôn": `NewKU` nhận `activate`, chỉ admin, gọi `knowledge.promote` sau khi thêm.
+- **Sau khi lưu**: báo rõ KU đi đâu (ứng viên chờ duyệt / ký ức riêng có hiệu lực ngay), form giữ mở để thêm tiếp, tab đang xem vẽ lại.
+  Admin có thêm ô "Chấp nhận luôn": `NewKU` nhận `activate`, chỉ admin, gọi `knowledge.promote` sau khi thêm. Lưu từ chat không có ô này
+  (câu trả lời có thể dựa trên nội dung ngoài). `POST /api/ku` giờ gọi `link_related` như đường chat.
+- Thực thể gợi ý từ `GET /api/knowledge/entities`. Lưu từ chat mà không gắn thực thể thì giữ thực thể của episode như trước.
 
 ### 3. Tổ chức lại tab (A)
 
@@ -112,7 +114,7 @@ Tab con mới: `Chờ duyệt (n)` · `Kho` · `Đồ thị` · `Runbook` · `Ng
 | Giai đoạn | Trạng thái | Commit |
 | --- | --- | --- |
 | 1. Nhãn và thành phần dùng chung | xong | |
-| 2. Tự bổ sung KU dễ dàng | chưa làm | |
+| 2. Tự bổ sung KU dễ dàng | xong | |
 | 3. Tổ chức lại tab | chưa làm | |
 | 4. Danh sách KU gọn | chưa làm | |
 | 5. Sửa KU, xử lý mâu thuẫn | chưa làm | |

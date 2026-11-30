@@ -108,6 +108,8 @@ Secret của kết nối mã hóa bằng khóa chủ `AIOPS_SECRET_KEY` để ng
 **Luồng học** (`learning.py`, chạy nền, agent không chờ): LLM-as-judge chấm episode chưa có kết quả → Reflector rút bài học →
 Curator so với KU lân cận (thêm, sửa, bỏ) → cổng duyệt → Compiler.
 Nguồn khác: tài liệu tải lên và sự cố đã xử lý (`sources.py`, `source_doc`), lệnh bị từ chối (`learn_from_denials`).
+Người dùng tự thêm KU (form `kuForm`, `POST /api/ku`, hoặc từ câu trả lời trong chat): thành ứng viên, trừ ký ức cá nhân và khi admin chọn "chấp nhận luôn".
+Trong lúc gõ, `knowledge.similar` (cosine trên vector băm) báo KU gần giống để tránh thêm bản trùng.
 Bảo trì: `lint.py` (loại ứng viên quá hạn, gợi ý gộp thực thể), `dedup.py` (gộp KU trùng; nhóm có KU đang dùng chờ admin).
 Công cụ học được: `learned.py`, mỗi bước vẫn qua gateway.
 

@@ -583,3 +583,7 @@ Tham khảo web app của AWS DevOps Agent. Nguyên tắc: người dùng không
   nguồn, ký ức cá nhân). Badge loại dùng cùng màu với đồ thị. KU từ nội dung ngoài được tô cảnh báo.
 - **Một kiểu thẻ gộp:** đề xuất gộp của vòng tìm KU trùng và kết quả "Tổng hợp trùng lặp" dùng cùng một thẻ. Danh sách KU gốc trong kết quả
   tổng hợp giờ có cả nội dung và nguồn, không chỉ tiêu đề.
+- **Thêm tri thức dễ hơn:** nút "+ Thêm tri thức" (phím `n`) ở mọi tab của mục Tri thức, "+ Thêm tri thức về {thực thể}" trên đồ thị, và
+  "Lưu vào tri thức" trong chat dùng chung một form. Mỗi loại KU có lời giải thích và ví dụ. Form có ô "Áp dụng khi" và chip thực thể với gợi ý
+  từ thực thể đã có. Trong lúc gõ, form hiện tri thức gần giống và đánh dấu "có thể trùng". Admin chọn được "Chấp nhận luôn".
+  Chế độ "Viết tự do, để AI tách" gửi đoạn ghi chú qua đường tài liệu rồi hiện các KU tách được ngay dưới form.

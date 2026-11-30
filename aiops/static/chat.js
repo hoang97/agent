@@ -550,24 +550,13 @@ function chatView(main) {
     const remember = m.output && iconButton("book", "Lưu vào tri thức", () => {
       if (row.nextElementSibling && row.nextElementSibling.classList.contains("ku-box")) return;
       const text = (m.output || "").trim();
-      const kind = h("select", { "aria-label": "Loại" }, [["fact", "Sự thật"], ["procedure", "Thủ tục"], ["lesson", "Bài học"], ["insight", "Chiến lược"], ["rule", "Quy ước"]]
-        .map(([v, l]) => h("option", { value: v }, l)));
-      const title = h("input", { class: "wide", value: text.split("\n")[0].replace(/^[#*\s-]+/, "").slice(0, 120), "aria-label": "Tiêu đề" });
-      const content = h("textarea", { class: "edit-area", value: text.slice(0, 2000), "aria-label": "Nội dung" });
-      const when = h("input", { class: "wide", placeholder: "Áp dụng khi… (không bắt buộc)", "aria-label": "Điều kiện áp dụng" });
-      const scope = h("select", { "aria-label": "Phạm vi" }, h("option", { value: "tenant" }, "Cả nhóm (qua cổng duyệt)"), h("option", { value: "user" }, "Chỉ mình tôi"));
-      const box = h("div", { class: "edit-box ku-box" },
-        h("div", { class: "small" }, "Giữ đúng một ý dùng lại được; bỏ chi tiết riêng của lần này. Agent sẽ thấy tri thức này ở các lượt sau."),
-        h("div", { class: "row" }, kind, scope), title, content, when,
-        h("div", { class: "row" }, h("button", { type: "button", class: "ghost", onclick: () => box.remove() }, "Hủy"),
-          h("button", { type: "button", onclick: guard(async () => {
-            const ku = await api("POST", `/api/episodes/${m.id}/knowledge`, { kind: kind.value, title: title.value, content: content.value, applies_when: when.value || null, scope: scope.value });
-            box.remove();
-            toast(ku.status === "active" ? "Đã lưu vào ký ức của bạn" : ku.source_trust === "external_untrusted"
-              ? "Đã lưu thành ứng viên; câu trả lời dựa trên nội dung ngoài (log, web) nên cần admin duyệt" : "Đã lưu thành ứng viên của nhóm");
-          }) }, "Lưu")));
+      const box = h("div", { class: "edit-box ku-box" });
+      addKids(box, kuForm({ intro: "Giữ đúng một ý dùng lại được; bỏ chi tiết riêng của lần này. Agent sẽ thấy tri thức này ở các lượt sau.",
+        prefill: { kind: "fact", title: text.split("\n")[0].replace(/^[#*\s-]+/, "").slice(0, 120), content: text.slice(0, 2000) },
+        save: (body) => api("POST", `/api/episodes/${m.id}/knowledge`, { ...body, entities: body.entities.length ? body.entities : undefined }),  // không gắn gì thì giữ thực thể của episode
+        onDone: () => box.remove(), onCancel: () => box.remove(), canActivate: false }));  // lưu từ câu trả lời luôn qua cổng duyệt
       row.after(box);
-      content.focus();
+      box.querySelector("textarea").focus();
     });
     addKids(row, copyBtn, up, down, edit);
     if (remember) addKids(row, remember);

@@ -189,3 +189,31 @@ def test_episode_view_keeps_numbers_and_scrubs_strings():
     assert "1762992000" in raw and "0.123456789012" in raw
     for leak in ("abc123", "a.b@c.vn", "hunter2", "0123456789012"):
         assert leak not in raw
+
+
+def test_similar_warns_before_duplicate_and_hides_others_memories(users):
+    alice, bob = users["alice"], users["bob"]
+    team = alice.post("/api/ku", json={"kind": "fact", "title": "svc-backend ghi log lỗi 500 vào index app-logs",
+                                       "content": "Log HTTP của svc-backend nằm ở index app-logs, trường status."}).json()
+    mine = bob.post("/api/ku", json={"scope": "user", "kind": "fact", "title": "svc-backend lỗi 500 ở app-logs",
+                                     "content": "Tôi hay xem lỗi 500 của svc-backend ở app-logs."}).json()
+    alice.post("/api/ku", json={"kind": "fact", "title": "Prometheus giữ dữ liệu 15 ngày", "content": "Retention 15 ngày."})
+    found = alice.get("/api/ku/similar", params={"text": "svc-backend ghi lỗi 500 vào app-logs"}).json()
+    ids = [k["id"] for k in found]
+    assert ids[0] == team["id"] and found[0]["score"] >= 0.45
+    assert mine["id"] not in ids  # ký ức cá nhân của bob không lộ cho alice
+    assert all("embedding" not in k for k in found)
+    assert mine["id"] in [k["id"] for k in bob.get("/api/ku/similar", params={"text": "svc-backend lỗi 500 app-logs"}).json()]
+    assert alice.get("/api/ku/similar", params={"text": "  "}).json() == []
+
+
+def test_add_ku_activate_is_admin_only(users):
+    alice, admin = users["alice"], users["admin"]
+    body = {"kind": "rule", "title": "Báo kênh ops trước khi restart", "content": "Luôn báo kênh ops trước khi restart dịch vụ.",
+            "applies_when": "", "entities": ["ops"], "activate": True}
+    assert alice.post("/api/ku", json=body).status_code == 403
+    ku = admin.post("/api/ku", json=body).json()
+    assert ku["status"] == "active" and not ku["applies_when"] and ku["entities"] == ["ops"]
+    assert [e["op"] for e in admin.get(f"/api/ku/{ku['id']}").json()["events"]] == ["PROMOTE", "ADD"]
+    assert alice.post("/api/ku", json={**body, "activate": False}).json()["status"] == "candidate"
+    assert {"entity": "ops", "n": 2} in alice.get("/api/knowledge/entities").json()

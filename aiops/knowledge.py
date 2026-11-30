@@ -170,6 +170,25 @@ def topic_peers(conn, tenant_id: str, entities: list[str], vec: list[float], sco
     return sorted(scored, reverse=True)
 
 
+SIMILAR_MIN = 0.3  # đo trên KU mẫu: cùng ý viết khác 0,45–0,65; cùng chủ đề khác ý ~0,3; khác chủ đề ~0
+
+
+def similar(conn, tenant_id: str, text: str, user_id: str, *, limit: int = 3, minimum: float = SIMILAR_MIN) -> list[dict]:
+    """KU đang dùng hoặc ứng viên gần với đoạn người dùng đang viết, để báo trước khi thêm bản trùng.
+
+    Chỉ xét KU người đó nhìn thấy: KU chung của tenant và ký ức của chính họ.
+    """
+    if not text.strip():
+        return []
+    vec = embed(text)
+    rs = conn.execute("SELECT id, kind, status, title, content, source_trust, helpful_cnt, harmful_cnt, embedding FROM knowledge_unit "
+                      "WHERE tenant_id=? AND status IN ('active','candidate') AND (scope NOT LIKE 'user:%' OR scope=?)",
+                      (tenant_id, f"user:{user_id}")).fetchall()
+    scored = [(cosine(vec, json.loads(r["embedding"])), r) for r in rs]
+    best = sorted((x for x in scored if x[0] >= minimum), key=lambda x: -x[0])[:limit]
+    return [{k: r[k] for k in r.keys() if k != "embedding"} | {"score": round(s, 2)} for s, r in best]
+
+
 def link_related(conn, tenant_id: str, ku_id: str) -> int:
     """Nối KU với tối đa 3 KU cùng chủ đề (topic_peers). Cạnh lưu src<dst vì truy xuất đi cả hai chiều."""
     ku = get(conn, tenant_id, ku_id)

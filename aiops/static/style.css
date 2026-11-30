@@ -268,6 +268,14 @@ input.wide { flex: 1; min-width: 220px; }
 .bulk-bar { position: sticky; top: 0; z-index: 3; }
 .bulk-bar button:disabled { opacity: .5; cursor: not-allowed; }
 .merge-card > input, .merge-card > textarea { display: block; width: 100%; box-sizing: border-box; margin: 6px 0; }
+/* Form thêm tri thức (kuForm): ô nhập chiếm cả dòng, chip thực thể, khung báo tri thức gần giống. */
+.ku-form .ku-form-one > input, .ku-form textarea { display: block; width: 100%; box-sizing: border-box; margin: 6px 0; }
+.ku-form .ku-form-one > .small { margin-top: 6px; }
+.ku-entities { margin-top: 4px; } .ku-entities .tool-perms:empty { display: none; } .ku-entities input { flex: 1; min-width: 180px; }
+.ku-similar-card { margin: 8px 0 0; padding: 10px 12px; } .ku-similar-card ul { margin: 6px 0 0; padding-left: 18px; }
+.ku-similar-card.dup { border-color: var(--warn); background: var(--warn-bg); }
+.ku-add h3 { margin: 0; }
+.subtabs .small-btn { align-self: center; }
 .busy { display: inline-flex; align-items: center; gap: 8px; }
 .queued-card { padding: 10px 14px; border: 1px dashed var(--line); border-radius: 10px; animation: queued-pulse 2s ease-in-out infinite; }
 @keyframes queued-pulse { 50% { background: var(--hover); } }

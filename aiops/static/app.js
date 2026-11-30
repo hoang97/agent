@@ -153,6 +153,157 @@ function mergeCard({ head, members, reason, draft, actions }) {
   el.done = (msg) => { el.classList.remove("merge-card"); setKids(el, h("div", { class: "small" }, msg)); };
   return el;
 }
+
+// Gợi ý cho từng loại KU: một dòng giải thích và một ví dụ làm placeholder, để người thêm biết viết thế nào.
+const KIND_HINT = {
+  rule: ["Điều agent luôn phải làm hoặc không được làm.", "Luôn báo kênh #ops trước khi restart dịch vụ trên prod."],
+  fact: ["Một điều đúng về hệ thống, ít thay đổi.", "Log HTTP của svc-backend nằm ở index app-logs, trường status."],
+  procedure: ["Các bước làm một việc, mỗi bước một dòng.", "1. kubectl get node -o wide để lấy tên VM\n2. Tìm VM đó trên OpenStack\n3. Xem volume và backend lưu trữ"],
+  lesson: ["Điều rút ra sau một lần làm sai hoặc một sự cố.", "Hai lần etcd commit chậm đều do pool ceph-ssd đang rebalance; kiểm tra Ceph trước."],
+  insight: ["Cách tiếp cận nên dùng cho một loại vấn đề.", "Gom lỗi 500 theo phút trước khi kết luận, để tách sự cố thật khỏi nhiễu ngắn."],
+};
+const DUP_SCORE = 0.45;  // từ mức này hai KU thường nói cùng một điều (đo trên KU mẫu, xem knowledge.SIMILAR_MIN)
+let entityNames = null;  // tải một lần cho mỗi lần mở trang; dùng gợi ý khi gắn thực thể
+const loadEntityNames = () => (entityNames ||= api("GET", "/api/knowledge/entities").then((r) => r.map((e) => e.entity)).catch(() => []));
+
+// Ô gắn thực thể dạng chip: Enter hoặc dấu phẩy để thêm, × để bỏ, gợi ý từ thực thể đã có để không sinh tên mới cho cùng một thứ.
+function entityInput(initial = []) {
+  const items = [...new Set(initial)];
+  const listId = "ku-ent-" + Math.random().toString(36).slice(2, 8);
+  const chips = h("span", { class: "tool-perms" });
+  const input = h("input", { list: listId, "aria-label": "Thực thể" });
+  const datalist = h("datalist", { id: listId });
+  loadEntityNames().then((names) => setKids(datalist, names.map((n) => h("option", { value: n }))));
+  const draw = () => {
+    input.placeholder = items.length ? "thêm thực thể" : "Thực thể: tên dịch vụ, cụm, công cụ… (Enter để thêm)";
+    setKids(chips, items.map((e) => h("button", { type: "button", class: "chip on", title: "Bỏ " + e, onclick: () => { items.splice(items.indexOf(e), 1); draw(); } }, e, " ×")));
+  };
+  const take = () => {
+    for (const v of input.value.split(",").map((x) => x.trim()).filter(Boolean)) if (!items.includes(v) && items.length < 20) items.push(v);
+    input.value = ""; draw();
+  };
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === ",") { e.preventDefault(); take(); }
+    else if (e.key === "Backspace" && !input.value && items.length) { items.pop(); draw(); }
+  });
+  input.addEventListener("change", () => { if (entityNames && input.value) take(); });  // chọn từ gợi ý
+  draw();
+  const el = h("div", { class: "row ku-entities" }, chips, input, datalist);
+  el.values = () => { take(); return [...items]; };
+  el.reset = () => { items.splice(0, items.length, ...new Set(initial)); input.value = ""; draw(); };
+  return el;
+}
+
+// Danh sách KU gần giống, hiện ngay dưới form trong lúc gõ để người dùng không thêm bản trùng.
+function similarBox() {
+  const box = h("div", { class: "ku-similar", "aria-live": "polite" });
+  let timer = null, last = "";
+  box.check = (text) => {
+    clearTimeout(timer);
+    text = text.trim();
+    if (text.length < 12) { last = ""; return setKids(box); }
+    timer = setTimeout(async () => {
+      if (text === last) return;
+      last = text;
+      const found = await api("GET", "/api/ku/similar?text=" + encodeURIComponent(text)).catch(() => []);
+      if (text !== last) return;
+      setKids(box, found.length > 0 && h("div", { class: "card ku-similar-card" + (found[0].score >= DUP_SCORE ? " dup" : "") },
+        h("div", { class: "small" }, found[0].score >= DUP_SCORE ? "Có vẻ đã có tri thức nói điều này. Xem trước khi lưu:" : "Tri thức gần giống đã có:"),
+        h("ul", { class: "small" }, found.map((k) => h("li", {}, kindBadge(k.kind), " ", badge(k.status), " ", h("b", {}, k.title), `: ${k.content} `,
+          k.score >= DUP_SCORE && h("span", { class: "badge warn" }, "có thể trùng"))))));
+    }, 400);
+  };
+  return box;
+}
+
+// Form thêm một KU, dùng ở trang tri thức, chat ("Lưu vào tri thức") và đồ thị ("Thêm tri thức về …").
+// save(body) gửi lên server và trả KU; free: cho phép chế độ "viết tự do" để Curator tách thành nhiều KU qua đường tài liệu.
+// canActivate: hiện ô "Chấp nhận luôn" (chỉ admin, và chỉ nơi server nhận cờ activate).
+function kuForm({ prefill = {}, save, onDone, onCancel, draftKey, free = false, intro, canActivate = isAdmin() }) {
+  const keep = (el, k) => (draftKey ? persist(el, `${draftKey}:${k}`) : el);
+  const kind = keep(h("select", { "aria-label": "Loại" }, Object.entries(KIND_LABEL).map(([v, l]) => h("option", { value: v }, l[0].toUpperCase() + l.slice(1)))), "kind");
+  if (prefill.kind) kind.value = prefill.kind;
+  const scope = keep(h("select", { "aria-label": "Phạm vi" }, h("option", { value: "tenant" }, "Cả nhóm"), h("option", { value: "user" }, "Chỉ mình tôi")), "scope");
+  if (prefill.scope) scope.value = prefill.scope;
+  const hint = h("div", { class: "small muted" });
+  const title = keep(h("input", { class: "wide", value: prefill.title || "", placeholder: "Tiêu đề ngắn, vd. Không restart etcd khi commit chậm", "aria-label": "Tiêu đề" }), "title");
+  const content = keep(h("textarea", { rows: 3, value: prefill.content || "", "aria-label": "Nội dung" }), "content");
+  const when = keep(h("input", { class: "wide", value: prefill.applies_when || "", placeholder: "Áp dụng khi… (không bắt buộc), vd. cảnh báo etcdHighCommitDurations", "aria-label": "Điều kiện áp dụng" }), "when");
+  const ents = entityInput(prefill.entities || []);
+  const activate = h("input", { type: "checkbox" });
+  const activateLabel = canActivate && h("label", { class: "small" }, activate, " Chấp nhận luôn (tôi bảo đảm nội dung)");
+  const similar = similarBox();
+  const status = h("div");
+  const where = () => {
+    const s = scope.value === "user" ? "Chỉ bạn thấy, có hiệu lực ngay." : activate.checked ? "Agent dùng ngay ở các lượt sau." : "Thành ứng viên, admin duyệt rồi agent mới dùng.";
+    if (activateLabel) activateLabel.classList.toggle("hidden", scope.value === "user");
+    setKids(hint, KIND_HINT[kind.value][0], " · ", s);
+    content.placeholder = KIND_HINT[kind.value][1];
+  };
+  [kind, scope, activate].forEach((el) => el.addEventListener("change", where));
+  const recheck = () => similar.check(`${title.value} ${content.value}`);
+  [title, content].forEach((el) => el.addEventListener("input", recheck));
+  where(); recheck();
+  const clear = () => { title.value = content.value = when.value = ""; [title, content, when].forEach((el) => el.dispatchEvent(new Event("input"))); ents.reset(); setKids(similar); };
+  const submit = guard(async () => {
+    if (!title.value.trim() || !content.value.trim()) throw new Error("Cần tiêu đề và nội dung");
+    const ku = await save({ kind: kind.value, scope: scope.value, title: title.value.trim(), content: content.value.trim(), applies_when: when.value.trim() || null,
+      entities: ents.values(), activate: activate.checked && scope.value === "tenant" });
+    const msg = ku.scope && ku.scope.startsWith("user:") ? "Đã lưu vào ký ức riêng của bạn." : ku.status === "active" ? "Đã lưu, agent dùng ngay ở các lượt sau."
+      : ku.source_trust === "external_untrusted" ? "Đã lưu thành ứng viên; nội dung dựa trên dữ liệu ngoài (log, web) nên cần admin duyệt." : "Đã lưu thành ứng viên, chờ admin duyệt.";
+    toast(msg);
+    clear();
+    entityNames = null;  // có thể vừa thêm thực thể mới
+    onDone && onDone(ku, msg);
+  });
+  const one = h("div", { class: "ku-form-one" }, h("div", { class: "row" }, kind, scope, activateLabel), hint, title, content, when, ents, similar,
+    h("div", { class: "row" }, h("button", { type: "button", onclick: submit }, "Lưu"), onCancel && h("button", { type: "button", class: "ghost", onclick: onCancel }, "Hủy")));
+  if (!free) return h("div", { class: "ku-form" }, intro && h("div", { class: "small" }, intro), one, status);
+
+  // Viết tự do: đoạn chữ đi đường tài liệu (sources.py), Curator tách thành KU và gộp với KU đã có; kết quả hiện ngay dưới form.
+  const text = keep(h("textarea", { rows: 6, placeholder: "Viết vài ý bạn biết về hệ thống, mỗi ý một đoạn hoặc một mục #. AI sẽ tách thành từng tri thức và gộp với tri thức đã có.", "aria-label": "Viết tự do" }), "free");
+  const freeActivate = h("input", { type: "checkbox" });
+  const follow = async (d) => {
+    while (d.status === "pending" || d.status === "running") {
+      setKids(status, h("div", { class: "card muted" }, busy(`Đang đọc "${d.title}"…`)));
+      await new Promise((r) => setTimeout(r, 3000));
+      if (!document.contains(status)) return;
+      d = await api("GET", `/api/knowledge/sources/${d.id}`);
+    }
+    setKids(status, h("div", { class: "card" }, h("div", { class: "small" }, d.kus.length ? `Đã tách được ${d.kus.length} tri thức từ "${d.title}":` : `Không tách được tri thức nào từ "${d.title}".`),
+      d.kus.length > 0 && h("ul", { class: "small" }, d.kus.map((k) => h("li", {}, kindBadge(k.kind), " ", badge(k.status), " ", k.title))),
+      d.result && d.result.errors && d.result.errors.length > 0 && h("div", { class: "small warn" }, d.result.errors.join("; "))));
+    onDone && onDone(null);
+  };
+  const submitFree = guard(async () => {
+    const body = text.value.trim();
+    if (!body) throw new Error("Chưa có nội dung");
+    const first = body.split("\n")[0].replace(/^[#*\s-]+/, "").slice(0, 80) || "Ghi chú";
+    const d = await api("POST", "/api/knowledge/sources", { title: `Ghi chú: ${first}`, content: body, activate: freeActivate.checked });
+    text.value = ""; text.dispatchEvent(new Event("input"));
+    follow(d).catch((e) => toast(e.message, true));
+  });
+  const many = h("div", { class: "ku-form-many hidden" }, text,
+    h("div", { class: "row" }, h("button", { type: "button", onclick: submitFree }, "Tách thành tri thức"), onCancel && h("button", { type: "button", class: "ghost", onclick: onCancel }, "Hủy"),
+      isAdmin() && h("label", { class: "small" }, freeActivate, " Chấp nhận luôn các tri thức tách ra")));
+  const modeKey = draftKey && `${draftKey}:mode`;
+  const tabs = [["one", "Một ý"], ["many", "Viết tự do, để AI tách"]].map(([k, l]) => h("button", { type: "button", class: "chip", "data-mode": k, onclick: () => setMode(k) }, l));
+  function setMode(m, remember = true) {
+    one.classList.toggle("hidden", m !== "one"); many.classList.toggle("hidden", m !== "many");
+    tabs.forEach((b) => b.classList.toggle("on", b.dataset.mode === m));
+    if (modeKey && remember) store.set(modeKey, m);
+  }
+  setMode(prefill.entities?.length || !modeKey ? "one" : store.get(modeKey, "one"), false);  // mở từ một thực thể: chế độ viết tự do không giữ được thực thể
+  return h("div", { class: "ku-form" }, h("div", { class: "row spread" }, h("div", { class: "tool-perms" }, tabs), intro && h("span", { class: "small muted" }, intro)), one, many, status);
+}
+
+// Nút "+ Thêm tri thức" của mục Tri thức mở form trong khung trên cùng; đồ thị gọi với thực thể điền sẵn. Phím n mở nhanh.
+let openKuAdd = null;
+window.addEventListener("keydown", (e) => {
+  if (e.key !== "n" || e.ctrlKey || e.metaKey || e.altKey || !openKuAdd || state.tab !== "knowledge") return;
+  if (e.target.closest && e.target.closest("input, textarea, select, [contenteditable]")) return;
+  e.preventDefault(); openKuAdd();
+});
 const isAdmin = () => state.me.is_org_admin || state.tenant.roles.includes("tenant_admin");
 
 function renderLogin() {
@@ -382,14 +533,17 @@ function mountPage() {
 }
 
 // Thanh tab con trong một mục (vd Tri thức: Đồ thị / Tri thức / Runbook). Tab con nằm trên URL nên refresh giữ nguyên.
-async function subTabs(main, tabs) {
+// aside: nút ở cuối thanh tab (vd "+ Thêm tri thức"); top: khung giữa thanh tab và nội dung tab, giữ nguyên khi đổi tab trong lần vẽ này.
+async function subTabs(main, tabs, { aside, top } = {}) {
   const key = tabs.some(([k]) => k === state.sub) ? state.sub : tabs[0][0];
   const body = h("div");
   addKids(main, h("div", { class: "subtabs", role: "tablist" }, tabs.map(([k, label]) =>
     h("button", { type: "button", role: "tab", class: "subtab" + (k === key ? " active" : ""), "aria-selected": k === key ? "true" : "false",
-      onclick: () => { if (k !== key) go(state.tab, undefined, k); } }, label))), body);
+      onclick: () => { if (k !== key) go(state.tab, undefined, k); } }, label)), aside && h("span", { class: "spacer" }), aside), top, body);
   body.append = (...kids) => appendKids(body, kids);
-  await tabs.find(([k]) => k === key)[2](body);
+  const view = tabs.find(([k]) => k === key)[2];
+  main.reloadTab = () => { setKids(body); return view(body).catch((e) => toast(e.message, true)); };  // vẽ lại riêng tab, giữ khung top
+  await view(body);
 }
 
 // Trạng thái từng màn (nội dung đang gõ, bộ lọc, job đang chạy) lưu trong trình duyệt theo người dùng và tenant.
@@ -1426,22 +1580,13 @@ async function knowledgeUnitsView(main) {
         h("div", {}, ...kuBadges(k), h("span", { class: "badge" }, k.domain))),
       h("div", {}, k.content), k.applies_when && h("div", { class: "small" }, "Áp dụng: " + k.applies_when),
       h("div", { class: "small" }, `✓${k.helpful_cnt} ✗${k.harmful_cnt} · tin cậy ${k.confidence} · ghi nhận ${fmtTime(k.recorded_at)}`),
-      h("div", { class: "row" }, k.status === "candidate" && isAdmin() && h("button", { onclick: review(k.id, true) }, "Chấp nhận"), k.status === "candidate" && isAdmin() && h("button", { class: "danger", onclick: review(k.id, false) }, "Loại"), h("button", { class: "ghost", onclick: showKu(k.id) }, "Lịch sử")))) : [h("div", { class: "card muted" }, "Không có KU ở trạng thái này.")]));
+      h("div", { class: "row" }, k.status === "candidate" && isAdmin() && h("button", { onclick: review(k.id, true) }, "Chấp nhận"), k.status === "candidate" && isAdmin() && h("button", { class: "danger", onclick: review(k.id, false) }, "Loại"), h("button", { class: "ghost", onclick: showKu(k.id) }, "Lịch sử")))) : [h("div", { class: "card muted" }, "Không có KU ở trạng thái này. ",
+      h("a", { href: "#", onclick: (e) => { e.preventDefault(); openKuAdd && openKuAdd(); } }, "Thêm tri thức"), " bạn biết để agent dùng ở các lượt sau.")]));
     syncBulk();
   }
   const learn = async () => { const r = await api("POST", "/api/learning/run"); toast(`Đã học ${r.processed} episode, thăng hạng ${r.promoted}, chờ duyệt ${r.needs_review}`); await load(); };
   const jobs = isAdmin() ? await jobsOf("knowledge") : {};
-  const kind = h("select", { "aria-label": "Loại" }, Object.entries(KIND_LABEL).map(([v, l]) => h("option", { value: v }, l)));
-  const title = persist(h("input", { placeholder: "Tiêu đề", "aria-label": "Tiêu đề" }), "ku:new-title");
-  const content = persist(h("input", { placeholder: "Nội dung một ý", "aria-label": "Nội dung" }), "ku:new-content");
-  persist(kind, "ku:new-kind");
-  const add = guard(async () => {
-    await api("POST", "/api/ku", { kind: kind.value, title: title.value, content: content.value });
-    title.value = content.value = ""; store.set("ku:new-title", null); store.set("ku:new-content", null);
-    toast("Đã thêm ứng viên"); statusSel.value = "candidate"; store.set("ku:status", "candidate"); await load();
-  });
   addKids(main, h("h2", {}, "Tri thức (L1)"), h("div", { class: "row" }, statusSel, kindSel, isAdmin() && jobBtn(jobs.learning, { label: "Chạy học ngay", busyLabel: "Đang học…", cls: "", run: learn, onDone: renderShell })),
-    h("div", { class: "card row" }, kind, title, content, h("button", { class: "ghost", onclick: add }, "Thêm KU")),
     isAdmin() && lintCard(await api("GET", "/api/knowledge/lint"), load, jobs), isAdmin() && mergeProposalsCard(load, jobs), detail, bulkBar, consolidated, box);
   await load();
   resume().catch((e) => toast(e.message, true));
@@ -2214,6 +2359,7 @@ async function knowledgeGraphView(main) {
     if (isAdmin()) jobsOf("knowledge").then((jobs) => setKids(note, jobNote(jobs[`entity-merge:${name}`], () => showEntity(name), note)));
     setKids(detail, h("div", { class: "row" }, h("span", { class: "badge" }, name.startsWith("tool:") ? "công cụ" : "thực thể"), h("span", { class: "small muted" }, `${n} tri thức`)),
       h("h3", {}, name),
+      h("div", { class: "row" }, h("button", { type: "button", class: "ghost small-btn", onclick: () => openKuAdd && openKuAdd({ entities: [name] }) }, `+ Thêm tri thức về ${name}`)),
       isAdmin() && !name.startsWith("tool:") && h("div", {},
         similar.length > 0 && h("div", { class: "small" }, "Tên có vẻ cùng một thứ:"),
         similar.length > 0 && h("div", { class: "tool-perms" }, similar.map((s) => h("button", { type: "button", class: "chip", title: `Gộp ${s} vào ${name}`, onclick: merge([s]) }, `+ ${s}`))),
@@ -2325,8 +2471,26 @@ async function knowledgeSourcesView(main) {
   await load();
 }
 
-VIEWS.knowledge = (main) => subTabs(main, [["graph", "Đồ thị (L3)", knowledgeGraphView], ["units", "Tri thức (L1)", knowledgeUnitsView],
-  ["compiled", "Runbook (L2)", compiledView], ["sources", "Nguồn", knowledgeSourcesView]]);
+// Khung "+ Thêm tri thức" dùng chung cho mọi tab của mục; lưu xong thì vẽ lại tab đang xem để thấy KU mới.
+VIEWS.knowledge = (main) => {
+  const panel = h("div");
+  const close = () => { setKids(panel); btn.setAttribute("aria-expanded", "false"); };
+  const open = (prefill = {}) => {
+    const card = h("div", { class: "card ku-add" }, h("div", { class: "row spread" }, h("h3", {}, prefill.entities?.length ? `Thêm tri thức về ${prefill.entities.join(", ")}` : "Thêm tri thức"),
+      h("button", { type: "button", class: "icon-btn", "aria-label": "Đóng", title: "Đóng (Esc)", onclick: close }, "✕")),
+      kuForm({ prefill, draftKey: "ku:add", free: true, onCancel: close, intro: "Phím tắt: n",
+        save: (body) => api("POST", "/api/ku", body), onDone: () => main.reloadTab() }));
+    card.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+    setKids(panel, card);
+    btn.setAttribute("aria-expanded", "true");
+    card.scrollIntoView({ block: "nearest" });
+    card.querySelector(".ku-form-one:not(.hidden) input.wide, .ku-form-many:not(.hidden) textarea")?.focus();
+  };
+  const btn = h("button", { type: "button", class: "ghost small-btn", "aria-expanded": "false", title: "Thêm tri thức (phím n)", onclick: () => (panel.firstChild ? close() : open()) }, "+ Thêm tri thức");
+  openKuAdd = open;
+  return subTabs(main, [["graph", "Đồ thị (L3)", knowledgeGraphView], ["units", "Tri thức (L1)", knowledgeUnitsView],
+    ["compiled", "Runbook (L2)", compiledView], ["sources", "Nguồn", knowledgeSourcesView]], { aside: btn, top: panel });
+};
 
 const PURPOSE = { agent: "Agent trả lời", subagent: "Agent con", route: "Router", check_plan: "Kiểm tra độc lập", reflect: "Reflector", curate: "Curator", extract: "Đọc tài liệu", consolidate: "Tổng hợp KU", dedup: "Tìm KU trùng", judge: "Chấm kết quả", other: "Khác" };
 const num = (v) => (v === null || v === undefined ? "—" : Number(v).toLocaleString("vi-VN"));

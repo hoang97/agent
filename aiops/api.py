@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -865,6 +865,7 @@ class SaveAnswer(BaseModel):
     content: str = Field(min_length=1, max_length=2000)
     applies_when: str | None = Field(default=None, max_length=500)
     scope: str = "tenant"
+    entities: list[str] | None = Field(default=None, max_length=20)  # None: lấy thực thể của episode
 
 
 @app.post("/api/episodes/{episode_id}/knowledge")
@@ -884,7 +885,7 @@ def save_answer(episode_id: str, body: SaveAnswer, t: Tenant = Depends(current_t
     personal = body.scope == "user"
     untrusted = not personal and any(s.get("untrusted") for s in ep["trace"] if isinstance(s, dict))
     ku = knowledge.add(conn, t.tenant_id, kind=body.kind, title=body.title, content=body.content, applies_when=body.applies_when or None,
-                       entities=ep["input"].get("entities") or [], domain=ep.get("task_type") or "general", source_eps=[episode_id],
+                       entities=(ep["input"].get("entities") or []) if body.entities is None else body.entities, domain=ep.get("task_type") or "general", source_eps=[episode_id],
                        source_trust="external_untrusted" if untrusted else "user", actor=t.principal.username, reason="lưu từ câu trả lời trong chat",
                        scope=f"user:{t.user_id}" if personal else "tenant", status="active" if personal else "candidate")
     knowledge.link_related(conn, t.tenant_id, ku["id"])
@@ -903,6 +904,12 @@ def ku_list(status: str | None = None, kind: str | None = None, t: Tenant = Depe
         sql += " AND kind=?"
         args.append(kind)
     return db.rows(conn.execute(sql + " ORDER BY recorded_at DESC, id LIMIT 500", args).fetchall(), "entities", "source_eps")
+
+
+@app.get("/api/ku/similar")
+def ku_similar(text: str = Query(default="", max_length=4000), t: Tenant = Depends(current_tenant), conn=Depends(get_conn)):
+    """KU gần với đoạn đang viết trong form thêm tri thức; khai báo trước /api/ku/{ku_id} để không bị bắt nhầm thành id."""
+    return knowledge.similar(conn, t.tenant_id, text, t.user_id)
 
 
 def _visible_ku(conn, t, ku_id: str) -> dict:
@@ -945,8 +952,9 @@ class NewKU(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     content: str = Field(min_length=1, max_length=2000)
     applies_when: str | None = Field(default=None, max_length=500)
-    entities: list[str] = []
+    entities: list[str] = Field(default=[], max_length=20)
     domain: str = "general"
+    activate: bool = False  # admin bảo đảm nội dung: chấp nhận luôn thay vì để thành ứng viên
 
 
 GRAPH_LIMIT = 200
@@ -983,6 +991,14 @@ def knowledge_graph(q: str = "", entity: str = "", include_candidates: bool = Fa
     if hits:
         nodes.sort(key=lambda n: -n.get("score", 0))
     return {"nodes": nodes, "edges": edges, "entities": counts}
+
+
+@app.get("/api/knowledge/entities")
+def entity_names(t: Tenant = Depends(current_tenant), conn=Depends(get_conn)):
+    """Tên thực thể đang dùng, nhiều KU trước: gợi ý khi người dùng gắn thực thể cho KU mới."""
+    return db.rows(conn.execute("SELECT e.value entity, count(*) n FROM knowledge_unit k, json_each(k.entities) e WHERE k.tenant_id=? "
+                                "AND k.status IN ('active','candidate') AND (k.scope NOT LIKE 'user:%' OR k.scope=?) GROUP BY e.value ORDER BY n DESC LIMIT 300",
+                                (t.tenant_id, f"user:{t.user_id}")).fetchall())
 
 
 class EntityMerge(BaseModel):
@@ -1102,9 +1118,15 @@ def ku_add(body: NewKU, t: Tenant = Depends(current_tenant), conn=Depends(get_co
     if body.scope not in ("tenant", "user"):
         raise HTTPException(400, "phạm vi không hợp lệ")
     personal = body.scope == "user"
-    return _public(knowledge.add(conn, t.tenant_id, kind=body.kind, title=body.title, content=body.content, applies_when=body.applies_when, entities=body.entities,
-                                 domain=body.domain, source_eps=[], source_trust="user", actor=t.principal.username, reason="thêm thủ công",
-                                 scope=f"user:{t.user_id}" if personal else "tenant", status="active" if personal else "candidate"))
+    if body.activate and not personal:
+        t.require_admin()
+    ku = knowledge.add(conn, t.tenant_id, kind=body.kind, title=body.title, content=body.content, applies_when=body.applies_when or None, entities=body.entities,
+                       domain=body.domain, source_eps=[], source_trust="user", actor=t.principal.username, reason="thêm thủ công",
+                       scope=f"user:{t.user_id}" if personal else "tenant", status="active" if personal else "candidate")
+    if body.activate and not personal:
+        ku = knowledge.promote(conn, t.tenant_id, ku["id"], t.principal.username, "người thêm là admin, chấp nhận luôn")
+    knowledge.link_related(conn, t.tenant_id, ku["id"])
+    return _public(ku)
 
 
 def _public(ku: dict) -> dict:
