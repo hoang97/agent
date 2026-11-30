@@ -327,7 +327,7 @@ def start(tenant_id: str, reason: str) -> bool:
 
 
 def tick(conn) -> None:
-    for t in conn.execute("SELECT id FROM tenant").fetchall():
+    for t in conn.execute("SELECT id FROM tenant WHERE archived_at IS NULL").fetchall():
         reason = due(conn, t["id"])
         if reason:
             start(t["id"], reason)

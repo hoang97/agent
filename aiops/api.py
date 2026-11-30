@@ -24,11 +24,13 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from . import accounts
 from . import agent as agent_mod
 from . import automode, compiler, connections, db, dedup, entities, gateway, incidents, jobs, knowledge, learned, learning, lint, llm, net, proxy, sources, tools, undo, vault
 from . import live
 from .connectors import k8s_rbac
 from .connectors.base import ConnectorError
+from .accounts import hash_password, verify_password
 from .config import settings
 from .retrieval import retrieve
 from .scheduler import Scheduler
@@ -37,18 +39,6 @@ STATIC_DIR = Path(__file__).parent / "static"
 COOKIE = "aiops_session"
 log = logging.getLogger("aiops")
 _failures: dict[str, list[float]] = defaultdict(list)
-GLOBAL_ROLES = {"tenant_admin", "member", "viewer"}
-
-
-def hash_password(password: str, salt: bytes | None = None) -> str:
-    salt = salt or secrets.token_bytes(16)
-    digest = hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
-    return f"{salt.hex()}${digest.hex()}"
-
-
-def verify_password(password: str, stored: str) -> bool:
-    salt, _ = stored.split("$", 1)
-    return secrets.compare_digest(hash_password(password, bytes.fromhex(salt)), stored)
 
 
 def _token_hash(token: str) -> str:
@@ -180,7 +170,7 @@ def current_user(request: Request, response: Response, conn=Depends(get_conn)) -
     if not token:
         raise HTTPException(401, "chưa đăng nhập")
     r = conn.execute("SELECT u.id, u.username, u.is_org_admin, s.expires_at, s.created_at FROM session s JOIN app_user u ON u.id=s.user_id "
-                     "WHERE s.token_hash=? AND s.expires_at>?", (_token_hash(token), db.iso())).fetchone()
+                     "WHERE s.token_hash=? AND s.expires_at>? AND u.disabled_at IS NULL", (_token_hash(token), db.iso())).fetchone()
     if r is None:
         raise HTTPException(401, "phiên đã hết hạn")
     # Phiên trượt: đang dùng thì gia hạn (khi còn dưới một nửa thời hạn để không ghi DB mỗi request), không quá tuổi tối đa.
@@ -197,7 +187,7 @@ def current_user(request: Request, response: Response, conn=Depends(get_conn)) -
 
 def current_tenant(principal: Principal = Depends(current_user), x_tenant_id: str = Header(...), conn=Depends(get_conn)) -> Tenant:
     roles = {r["role"] for r in conn.execute("SELECT role FROM membership WHERE tenant_id=? AND user_id=?", (x_tenant_id, principal.user_id)).fetchall()}
-    exists = conn.execute("SELECT 1 FROM tenant WHERE id=?", (x_tenant_id,)).fetchone()
+    exists = conn.execute("SELECT 1 FROM tenant WHERE id=? AND archived_at IS NULL", (x_tenant_id,)).fetchone()
     if not exists or (not roles and not principal.is_org_admin):
         raise HTTPException(403, "không thuộc tenant này")
     return Tenant(principal, x_tenant_id, roles)
@@ -224,6 +214,8 @@ def login(body: Login, request: Request, response: Response, conn=Depends(get_co
         _failures[key].append(time.time())
         raise HTTPException(401, "sai tên đăng nhập hoặc mật khẩu")
     _failures.pop(key, None)
+    if r["disabled_at"]:
+        raise HTTPException(403, "tài khoản đã bị vô hiệu hóa, liên hệ org admin")
     token = secrets.token_urlsafe(32)
     conn.execute("DELETE FROM session WHERE expires_at<=?", (db.iso(),))
     conn.execute("INSERT INTO session(token_hash,user_id,expires_at,created_at) VALUES (?,?,?,?)",
@@ -443,6 +435,138 @@ def llm_key_delete(principal: Principal = Depends(require_org_admin), conn=Depen
     return vault.status(conn)
 
 
+def _account_call(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except accounts.AccountError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+
+
+class TenantBody(BaseModel):
+    name: str = Field(max_length=64)
+
+
+@app.get("/api/admin/tenants")
+def admin_tenants(_: Principal = Depends(require_org_admin), conn=Depends(get_conn)):
+    return accounts.list_tenants(conn)
+
+
+@app.post("/api/admin/tenants")
+def admin_tenant_create(body: TenantBody, principal: Principal = Depends(require_org_admin), conn=Depends(get_conn)):
+    t = _account_call(accounts.create_tenant, conn, body.name)
+    log.info("%s tạo tenant %s (%s)", principal.username, t["name"], t["id"])
+    return t
+
+
+@app.patch("/api/admin/tenants/{tenant_id}")
+def admin_tenant_rename(tenant_id: str, body: TenantBody, principal: Principal = Depends(require_org_admin), conn=Depends(get_conn)):
+    t = _account_call(accounts.rename_tenant, conn, tenant_id, body.name)
+    log.info("%s đổi tên tenant %s thành %s", principal.username, tenant_id, t["name"])
+    return t
+
+
+@app.post("/api/admin/tenants/{tenant_id}/archive")
+def admin_tenant_archive(tenant_id: str, principal: Principal = Depends(require_org_admin), conn=Depends(get_conn)):
+    t = _account_call(accounts.set_archived, conn, tenant_id, True)
+    log.info("%s lưu trữ tenant %s", principal.username, t["name"])
+    return t
+
+
+@app.post("/api/admin/tenants/{tenant_id}/restore")
+def admin_tenant_restore(tenant_id: str, principal: Principal = Depends(require_org_admin), conn=Depends(get_conn)):
+    t = _account_call(accounts.set_archived, conn, tenant_id, False)
+    log.info("%s khôi phục tenant %s", principal.username, t["name"])
+    return t
+
+
+class NewUser(BaseModel):
+    username: str = Field(max_length=64)
+    is_org_admin: bool = False
+    password: str | None = Field(default=None, max_length=256)  # để trống thì sinh và trả về một lần
+    tenant_id: str | None = None  # thêm luôn vào tenant này với vai trò roles
+    roles: list[str] = Field(default_factory=lambda: ["member"], max_length=10)
+
+
+class UserPatch(BaseModel):
+    username: str | None = Field(default=None, max_length=64)
+    is_org_admin: bool | None = None
+
+
+class PasswordReset(BaseModel):
+    password: str | None = Field(default=None, max_length=256)
+
+
+@app.get("/api/admin/users")
+def admin_users(_: Principal = Depends(require_org_admin), conn=Depends(get_conn)):
+    return accounts.list_users(conn)
+
+
+@app.post("/api/admin/users")
+def admin_user_create(body: NewUser, principal: Principal = Depends(require_org_admin), conn=Depends(get_conn)):
+    if body.tenant_id and not conn.execute("SELECT 1 FROM tenant WHERE id=? AND archived_at IS NULL", (body.tenant_id,)).fetchone():
+        raise HTTPException(404, "không tìm thấy tenant")
+    with db.tx(conn):
+        user, generated = _account_call(accounts.create_user, conn, body.username, is_org_admin=body.is_org_admin, password=body.password)
+        if body.tenant_id:
+            _account_call(accounts.set_roles, conn, body.tenant_id, principal.user_id, True, user["id"], body.roles)
+    log.info("%s tạo tài khoản %s (org admin=%s)", principal.username, user["username"], user["is_org_admin"])
+    return {**user, "password": generated}
+
+
+@app.patch("/api/admin/users/{user_id}")
+def admin_user_patch(user_id: str, body: UserPatch, principal: Principal = Depends(require_org_admin), conn=Depends(get_conn)):
+    user = _account_call(accounts.update_user, conn, principal.user_id, user_id, username=body.username, is_org_admin=body.is_org_admin)
+    log.info("%s sửa tài khoản %s: %s", principal.username, user_id, body.model_dump(exclude_none=True))
+    return user
+
+
+@app.post("/api/admin/users/{user_id}/password")
+def admin_user_password(user_id: str, body: PasswordReset, principal: Principal = Depends(require_org_admin), conn=Depends(get_conn)):
+    generated = _account_call(accounts.reset_password, conn, user_id, body.password)
+    log.info("%s đặt lại mật khẩu cho tài khoản %s", principal.username, user_id)
+    return {"ok": True, "password": generated}
+
+
+@app.post("/api/admin/users/{user_id}/disable")
+def admin_user_disable(user_id: str, principal: Principal = Depends(require_org_admin), conn=Depends(get_conn)):
+    user = _account_call(accounts.set_disabled, conn, principal.user_id, user_id, True)
+    log.info("%s vô hiệu hóa tài khoản %s", principal.username, user["username"])
+    return user
+
+
+@app.post("/api/admin/users/{user_id}/enable")
+def admin_user_enable(user_id: str, principal: Principal = Depends(require_org_admin), conn=Depends(get_conn)):
+    user = _account_call(accounts.set_disabled, conn, principal.user_id, user_id, False)
+    log.info("%s bật lại tài khoản %s", principal.username, user["username"])
+    return user
+
+
+class MemberRoles(BaseModel):
+    roles: list[str] = Field(max_length=10)
+
+
+@app.get("/api/tenant/members")
+def tenant_members(t: Tenant = Depends(current_tenant), conn=Depends(get_conn)):
+    return {"items": accounts.members(conn, t.tenant_id), "role_choices": list(accounts.MEMBER_ROLES),
+            "candidates": accounts.candidates(conn, t.tenant_id) if t.is_admin else [], "can_manage": t.is_admin}
+
+
+@app.put("/api/tenant/members/{user_id}")
+def tenant_member_put(user_id: str, body: MemberRoles, t: Tenant = Depends(current_tenant), conn=Depends(get_conn)):
+    t.require_admin()
+    items = _account_call(accounts.set_roles, conn, t.tenant_id, t.user_id, t.principal.is_org_admin, user_id, body.roles)
+    log.info("tenant %s: %s đặt vai trò của %s = %s", t.tenant_id, t.principal.username, user_id, body.roles)
+    return {"items": items, "candidates": accounts.candidates(conn, t.tenant_id)}
+
+
+@app.delete("/api/tenant/members/{user_id}")
+def tenant_member_delete(user_id: str, t: Tenant = Depends(current_tenant), conn=Depends(get_conn)):
+    t.require_admin()
+    items = _account_call(accounts.remove_member, conn, t.tenant_id, t.user_id, t.principal.is_org_admin, user_id)
+    log.info("tenant %s: %s gỡ thành viên %s", t.tenant_id, t.principal.username, user_id)
+    return {"items": items, "candidates": accounts.candidates(conn, t.tenant_id)}
+
+
 @app.get("/api/health")
 def health():
     return {"status": "ok"}
@@ -451,9 +575,10 @@ def health():
 @app.get("/api/me")
 def me(principal: Principal = Depends(current_user), conn=Depends(get_conn)):
     if principal.is_org_admin:
-        rs = conn.execute("SELECT id, name FROM tenant ORDER BY name").fetchall()
+        rs = conn.execute("SELECT id, name FROM tenant WHERE archived_at IS NULL ORDER BY name").fetchall()
     else:
-        rs = conn.execute("SELECT DISTINCT t.id, t.name FROM tenant t JOIN membership m ON m.tenant_id=t.id WHERE m.user_id=? ORDER BY t.name", (principal.user_id,)).fetchall()
+        rs = conn.execute("SELECT DISTINCT t.id, t.name FROM tenant t JOIN membership m ON m.tenant_id=t.id "
+                          "WHERE m.user_id=? AND t.archived_at IS NULL ORDER BY t.name", (principal.user_id,)).fetchall()
     tenants = []
     for r in rs:
         roles = [m["role"] for m in conn.execute("SELECT role FROM membership WHERE tenant_id=? AND user_id=?", (r["id"], principal.user_id)).fetchall()]
@@ -2245,7 +2370,7 @@ def quota_get(t: Tenant = Depends(current_tenant), conn=Depends(get_conn)):
 
 @app.get("/api/quotas")
 def quotas_list(_: Principal = Depends(require_org_admin), conn=Depends(get_conn)):
-    rows = conn.execute("SELECT id, name, token_quota_daily, write_quota_daily FROM tenant ORDER BY name").fetchall()
+    rows = conn.execute("SELECT id, name, token_quota_daily, write_quota_daily FROM tenant WHERE archived_at IS NULL ORDER BY name").fetchall()
     return {"items": [_quota_row(conn, r) for r in rows], "resets_at": _quota_resets_at()}
 
 

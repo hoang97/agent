@@ -36,6 +36,7 @@ Thu hẹp thêm bằng `-k` hoặc `--lf`.
 | `compiler.py` | `test_compiler.py test_conversation.py` |
 | `entities.py` | `test_entities.py` |
 | `api.py` | `test_api.py test_session_state.py` |
+| `accounts.py` | `test_accounts.py test_api.py` |
 | `incidents/*` | `test_incidents.py` |
 | `links.py` | `test_links.py test_incidents.py` |
 | `topology.py` | `test_topology.py test_data_tools.py` |

@@ -14,7 +14,7 @@ def tick() -> None:
     with db.session() as conn:
         gateway.expire_approvals(conn)
         results.purge(conn)
-        for t in conn.execute("SELECT id FROM tenant").fetchall():
+        for t in conn.execute("SELECT id FROM tenant WHERE archived_at IS NULL").fetchall():
             if lint.due(conn, t["id"]):
                 lint.run(conn, t["id"])
                 dedup.start(t["id"])  # luồng riêng: gọi LLM theo từng cụm, không làm trễ vòng nền

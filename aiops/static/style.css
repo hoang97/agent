@@ -731,3 +731,8 @@ html[data-vt="conv"]::view-transition-new(chat) { animation: vt-conv-in .38s var
 .fold[open] > summary { margin-bottom: 10px; }
 .golden-item { padding: 4px 0; border-top: 1px solid var(--line); } .golden-item:first-of-type { border-top: 0; }
 .kg-graph .chart-legend .sw { border-radius: 50%; }
+.role-picker { gap: 4px; }
+.password-once code { font-size: 15px; padding: 2px 8px; user-select: all; }
+.quota-table tr.muted input { opacity: .6; }
+.quota-table label.small { display: inline-flex; flex-direction: row; align-items: center; gap: 4px; white-space: nowrap; }
+.quota-table label.small input { width: auto; }

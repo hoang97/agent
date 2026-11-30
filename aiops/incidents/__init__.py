@@ -32,7 +32,7 @@ log = logging.getLogger("aiops.incidents")
 def tick(conn) -> None:
     """Gọi từ vòng nền: poll khi tới hạn, theo dõi duyệt/xác minh, khởi động điều tra tới hạn, viết lại tóm tắt khi sự cố đã yên."""
     _recover_orphans(conn)
-    for t in conn.execute("SELECT id FROM tenant").fetchall():
+    for t in conn.execute("SELECT id FROM tenant WHERE archived_at IS NULL").fetchall():
         for incident_id, basis in due_summaries(conn, t["id"]):
             start_summary(t["id"], incident_id, basis)
         try:

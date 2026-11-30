@@ -29,6 +29,7 @@ AIOPS_ADMIN_PASSWORD=<mật-khẩu> AIOPS_DEMO_PASSWORD=<mật-khẩu> .venv/bin
 
 Tài khoản mẫu: `admin` (quản trị), `alice` (member), `bob` và `carol` (approver). Không đặt biến mật khẩu thì ứng dụng
 sinh mật khẩu ngẫu nhiên vào `data/initial-credentials.txt`. API docs ở `/api/docs`.
+Sau đó org admin tạo tenant ở **Cài đặt → Tenant**, tạo tài khoản ở **Tài khoản → Mọi tài khoản**; tenant admin thêm thành viên và đặt vai trò ở **Cài đặt → Thành viên**.
 
 ## Chạy bằng Docker Compose
 

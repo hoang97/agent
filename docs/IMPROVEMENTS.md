@@ -603,3 +603,14 @@ Tham khảo web app của AWS DevOps Agent. Nguyên tắc: người dùng không
   task gập lại.
 - **Nút và khoảng cách:** nút có trạng thái hover, chữ đậm vừa; nút đứng sau ô nhập, tiêu đề mục sau hàng nút có khoảng cách; link ngoài
   khung chat dùng màu accent (trước đây xanh mặc định, khó đọc ở giao diện tối).
+
+## Đợt 54 — 2026-11-30: quản lý tenant, tài khoản và thành viên
+
+- **Thành viên tenant** (Cài đặt → Thành viên): tenant admin thêm tài khoản có sẵn, bật/tắt vai trò bằng chip (chỉ xem, member, tenant admin,
+  approver dev/staging/prod; bật "chỉ xem" thì tắt member và tenant admin), gỡ thành viên. Người khác chỉ xem danh sách.
+- **Tenant** (Cài đặt → Tenant, org admin): tạo, đổi tên, lưu trữ, khôi phục. Lưu trữ thay cho xóa: ẩn với mọi người, dừng việc nền, giữ
+  dữ liệu. Không lưu trữ được tenant cuối cùng còn hoạt động.
+- **Tài khoản** (Tài khoản → Mọi tài khoản, org admin): tạo tài khoản (thêm luôn vào một tenant với vai trò chọn sẵn), sửa tên và quyền org
+  admin, đặt lại mật khẩu (đăng xuất mọi phiên), vô hiệu hóa, bật lại. Mật khẩu sinh tự động hiện một lần kèm nút Chép. Vô hiệu hóa thay
+  cho xóa để audit vẫn hiện tên. Không tự vô hiệu hóa hay tự bỏ quyền org admin của mình, không vô hiệu hóa org admin cuối cùng.
+- Nút nguy hiểm (gỡ, lưu trữ, vô hiệu hóa, đặt lại mật khẩu) phải bấm hai lần thay cho hộp confirm của trình duyệt.

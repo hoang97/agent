@@ -22,6 +22,7 @@ flowchart LR
   UI[Giao diện web<br/>static/*.js] -->|HTTP + SSE| API[api.py]
   API --> Agent[agent.py<br/>vòng lặp LLM]
   API --> Jobs[jobs.py<br/>việc chạy lâu]
+  API --> Acc[accounts.py<br/>tenant, tài khoản]
   Agent --> Conv[conversation.py<br/>lịch sử + tri thức]
   Conv --> Ret[retrieval.py<br/>L3]
   Agent --> GW[gateway.py<br/>4 cửa quyết định]
@@ -52,15 +53,20 @@ flowchart LR
 
 ### Vòng nền
 
-- **Vòng chính** (`scheduler.tick`): hết hạn phê duyệt, dọn kết quả công cụ cũ; với từng tenant: kiểm tra kho mỗi ngày
+- **Vòng chính** (`scheduler.tick`): hết hạn phê duyệt, dọn kết quả công cụ cũ; với từng tenant chưa lưu trữ: kiểm tra kho mỗi ngày
   (`lint`, rồi `dedup` ở luồng riêng), tách tài liệu nguồn, học khi đủ episode hoặc có thất bại rồi biên dịch L2.
 - **Vòng cảnh báo** (`scheduler.alert_tick`): lấy cảnh báo và xử lý sự cố (`incidents.tick`), kiểm tra sau khi chạy lệnh ghi
   (`undo.tick`), quét topology khi cần (`topology.tick`, luồng riêng).
 
 ## 3. Đa tenant và quyền
 
-- **Cấp bậc:** `org` → `tenant` (team) → `membership(tenant, user, role)`. Vai trò: `member`, `tenant_admin`, `approver:<env>`.
-  `app_user.is_org_admin` là quản trị toàn tổ chức (LLM, proxy, cho phép mạng nội bộ, quota).
+- **Cấp bậc:** `org` → `tenant` (team) → `membership(tenant, user, role)`. Vai trò: `viewer` (chỉ xem), `member`, `tenant_admin`, `approver:<env>`.
+  `app_user.is_org_admin` là quản trị toàn tổ chức (LLM, proxy, cho phép mạng nội bộ, quota, tenant, tài khoản).
+- **Quản lý** (`accounts.py`): org admin tạo, đổi tên, lưu trữ, khôi phục tenant và tạo, sửa, đặt lại mật khẩu, vô hiệu hóa tài khoản
+  (`/api/admin/*`). Tenant admin thêm tài khoản có sẵn vào tenant của mình, đặt vai trò, gỡ thành viên (`/api/tenant/members`), nhưng không tự
+  bỏ quyền tenant admin hay tự rời tenant. Không xóa hẳn: tenant lưu trữ (`tenant.archived_at`) bị ẩn khỏi mọi người kể cả org admin và vòng
+  nền bỏ qua, dữ liệu giữ nguyên; tài khoản vô hiệu hóa (`app_user.disabled_at`) không đăng nhập được, mất mọi phiên và mọi membership,
+  tên vẫn hiện trong audit. Mật khẩu do máy chủ sinh chỉ trả về một lần.
 - **Cô lập:** mọi truy vấn lọc `tenant_id` ở tầng truy vấn (SQLite không có RLS). API kiểm tra thành viên trước khi đọc.
 - **Overlay chính sách của tenant chỉ siết**, không nới: tự chạy → auto mode → hỏi → chặn.
 - **Tài khoản bot** `aiops-alerts` của từng tenant chạy lệnh của luồng sự cố, vai trò `member`; mọi luật vẫn áp dụng.

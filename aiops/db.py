@@ -498,6 +498,10 @@ def init_schema(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE tenant ADD COLUMN notify TEXT")  # webhook thông báo sự cố, mã hóa (incidents/notify.py)
     if "undo_settings" not in {r["name"] for r in conn.execute("PRAGMA table_info(tenant)")}:
         conn.execute("ALTER TABLE tenant ADD COLUMN undo_settings TEXT NOT NULL DEFAULT '{}'")  # undo.py: kiểm tra sau khi chạy, thùng rác, nút dừng
+    if "archived_at" not in {r["name"] for r in conn.execute("PRAGMA table_info(tenant)")}:
+        conn.execute("ALTER TABLE tenant ADD COLUMN archived_at TEXT")  # lưu trữ: ẩn khỏi mọi người, dừng việc nền, giữ dữ liệu
+    if "disabled_at" not in {r["name"] for r in conn.execute("PRAGMA table_info(app_user)")}:
+        conn.execute("ALTER TABLE app_user ADD COLUMN disabled_at TEXT")  # vô hiệu hóa thay vì xóa để audit vẫn hiện tên
     if "undo" not in {r["name"] for r in conn.execute("PRAGMA table_info(approval_request)")}:
         conn.execute("ALTER TABLE approval_request ADD COLUMN undo TEXT")  # tóm tắt kế hoạch hoàn tác hiện trên thẻ duyệt
     registry = {r["name"] for r in conn.execute("PRAGMA table_info(tool_registry)")}

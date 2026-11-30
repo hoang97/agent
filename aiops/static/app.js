@@ -3011,7 +3011,195 @@ async function quotaView(main) {
       h("tbody", {}, data.items.map(row)))));
 }
 
-VIEWS.settings = (main) => subTabs(main, [["policy", "Chính sách", policyView], ["quota", "Quota", quotaView], ["alerts", "Cảnh báo", alertSettingsView], ...(state.me.is_org_admin ? [["llm", "LLM", llmSettingsView], ["proxy", "Proxy", proxySettingsView]] : [])]);
+VIEWS.settings = (main) => subTabs(main, [["policy", "Chính sách", policyView], ["members", "Thành viên", membersView], ["quota", "Quota", quotaView], ["alerts", "Cảnh báo", alertSettingsView],
+  ...(state.me.is_org_admin ? [["tenants", "Tenant", tenantsView], ["llm", "LLM", llmSettingsView], ["proxy", "Proxy", proxySettingsView]] : [])]);
+
+const MEMBER_ROLE_LABEL = { viewer: "chỉ xem", ...ROLE_LABEL };
+const MEMBER_ROLE_HINT = { viewer: "Xem được mọi thứ, không chat hay chạy lệnh", member: "Chat, chạy lệnh theo chính sách", tenant_admin: "Quản lý cài đặt, kết nối và thành viên của tenant",
+  "approver:dev": "Duyệt lệnh ở dev", "approver:staging": "Duyệt lệnh ở staging", "approver:prod": "Duyệt lệnh ở prod" };
+const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+
+// Nút phải bấm hai lần (thay cho hộp confirm của trình duyệt): lần đầu đổi chữ, 4 giây không bấm lại thì trở về.
+function confirmButton(label, confirmLabel, action, cls = "danger small-btn") {
+  let armed = null;
+  const btn = h("button", { type: "button", class: cls, onclick: guard(async () => {
+    if (!armed) { btn.textContent = confirmLabel; armed = setTimeout(() => { armed = null; btn.textContent = label; }, 4000); return; }
+    clearTimeout(armed); armed = null; btn.textContent = label;
+    await action();
+  }) }, label);
+  return btn;
+}
+
+// Chọn vai trò: viewer không đi cùng member hay tenant_admin nên bật bên này thì tắt bên kia.
+function rolePicker(choices, initial, onChange, disabled) {
+  let roles = [...initial];
+  const box = h("div", { class: "row role-picker" });
+  const toggle = (r) => {
+    roles = roles.includes(r) ? roles.filter((x) => x !== r) : [...roles, r];
+    if (r === "viewer" && roles.includes("viewer")) roles = roles.filter((x) => x !== "member" && x !== "tenant_admin");
+    if ((r === "member" || r === "tenant_admin") && roles.includes(r)) roles = roles.filter((x) => x !== "viewer");
+    paint(); onChange(roles);
+  };
+  const paint = () => setKids(box, choices.map((r) => h("button", { type: "button", class: "chip" + (roles.includes(r) ? " on" : ""), "aria-pressed": roles.includes(r) ? "true" : "false",
+    title: MEMBER_ROLE_HINT[r], disabled, onclick: () => toggle(r) }, MEMBER_ROLE_LABEL[r] || r)));
+  paint();
+  box.reset = (next) => { roles = [...next]; paint(); };
+  return box;
+}
+
+// Mật khẩu do máy chủ sinh chỉ trả về một lần: hiện ngay trên màn, không lưu vào trình duyệt.
+function passwordNotice(holder, username, password) {
+  const box = h("div", { class: "card password-once" },
+    h("strong", {}, `Mật khẩu của ${username}`),
+    h("div", { class: "row" }, h("code", {}, password),
+      h("button", { type: "button", class: "ghost small-btn", onclick: guard(async () => { await navigator.clipboard.writeText(password); toast("Đã chép mật khẩu"); }) }, "Chép"),
+      h("button", { type: "button", class: "ghost small-btn", onclick: () => box.remove() }, "Đóng")),
+    h("div", { class: "small" }, "Mật khẩu chỉ hiện một lần. Gửi cho người dùng qua kênh riêng và nhắc họ đổi ở mục Tài khoản sau lần đăng nhập đầu."));
+  setKids(holder, box);
+}
+
+async function membersView(main) {
+  let data = await api("GET", "/api/tenant/members");
+  const box = h("div");
+  const afterChange = async (r, username) => {
+    data = { ...data, ...r };
+    if (username === state.me.username) await refreshMe(); else paint();
+  };
+  function row(m) {
+    let roles = [...m.roles];
+    const save = h("button", { type: "button", class: "small-btn hidden", onclick: guard(async () => {
+      await afterChange(await api("PUT", `/api/tenant/members/${m.id}`, { roles }), m.username); toast(`Đã lưu vai trò của ${m.username}`);
+    }) }, "Lưu");
+    const picker = rolePicker(data.role_choices, m.roles, (next) => { roles = next; save.classList.toggle("hidden", !roles.length || sameSet(roles, m.roles)); }, !data.can_manage);
+    const self = m.username === state.me.username;
+    return h("div", { class: "tool-item" },
+      h("div", { class: "tool-head" }, h("b", {}, m.username), self && h("span", { class: "badge" }, "bạn"), m.is_org_admin && h("span", { class: "badge ok" }, "org admin"),
+        h("span", { class: "spacer" }),
+        data.can_manage && (!self || state.me.is_org_admin) && confirmButton("Gỡ khỏi tenant", "Bấm lần nữa để gỡ", async () => {
+          await afterChange(await api("DELETE", `/api/tenant/members/${m.id}`), m.username); toast(`Đã gỡ ${m.username} khỏi tenant`);
+        })),
+      h("div", { class: "row" }, picker, save));
+  }
+  function addForm() {
+    if (!data.candidates.length) return h("div", { class: "card small muted" }, "Mọi tài khoản đang hoạt động đều đã thuộc tenant này." + (state.me.is_org_admin ? " Tạo tài khoản mới ở mục Tài khoản." : ""));
+    let roles = ["member"];
+    const who = h("select", { "aria-label": "Tài khoản" }, data.candidates.map((c) => h("option", { value: c.id }, c.username)));
+    const add = guard(async () => {
+      if (!roles.length) throw new Error("Chọn ít nhất một vai trò");
+      const name = who.selectedOptions[0].textContent;
+      await afterChange(await api("PUT", `/api/tenant/members/${who.value}`, { roles }), name); toast(`Đã thêm ${name}`);
+    });
+    return h("div", { class: "card" }, h("h3", {}, "Thêm thành viên"),
+      h("div", { class: "row" }, who, rolePicker(data.role_choices, roles, (next) => { roles = next; }), h("button", { type: "button", onclick: add }, "Thêm")),
+      h("p", { class: "small" }, "Chỉ chọn được tài khoản đã có." + (state.me.is_org_admin ? " Tạo tài khoản mới ở mục Tài khoản → Mọi tài khoản." : " Cần tài khoản mới thì nhờ org admin tạo.")));
+  }
+  function paint() {
+    setKids(box, h("h2", {}, `Thành viên của ${state.tenant.name}`),
+      h("div", { class: "card" },
+        h("p", { class: "small" }, data.can_manage
+          ? "Bấm vào vai trò để bật hoặc tắt, rồi bấm Lưu. Đổi vai trò có hiệu lực ngay ở lượt gọi kế tiếp của người đó. Bạn không tự bỏ quyền tenant admin hay tự rời tenant được."
+          : "Chỉ tenant admin được đổi thành viên và vai trò."),
+        data.items.length ? data.items.map(row) : h("div", { class: "small muted" }, "Tenant chưa có thành viên.")),
+      data.can_manage && addForm());
+  }
+  paint();
+  addKids(main, box);
+}
+
+async function tenantsView(main) {
+  let list = await api("GET", "/api/admin/tenants");
+  const box = h("div");
+  const reload = async () => { list = await api("GET", "/api/admin/tenants"); await refreshMe(); };
+  function row(t) {
+    const name = h("input", { value: t.name, maxlength: 64, "aria-label": `Tên tenant ${t.name}` });
+    const save = h("button", { type: "button", class: "small-btn hidden", onclick: guard(async () => { await api("PATCH", `/api/admin/tenants/${t.id}`, { name: name.value }); toast("Đã đổi tên tenant"); await reload(); }) }, "Lưu tên");
+    name.addEventListener("input", () => save.classList.toggle("hidden", name.value.trim() === t.name || !name.value.trim()));
+    return h("tr", { class: t.id === state.tenant.id ? "quota-current" : "" },
+      h("td", {}, h("div", { class: "row" }, name, save)),
+      h("td", { class: "num" }, t.members),
+      h("td", { class: "small" }, t.admins.join(", ") || h("span", { class: "warn-text" }, "chưa có")),
+      h("td", {}, t.archived_at ? h("span", { class: "badge warn", title: fmtTime(t.archived_at) }, "đã lưu trữ") : h("span", { class: "badge ok" }, "hoạt động")),
+      h("td", {}, t.archived_at
+        ? h("button", { type: "button", class: "ghost small-btn", onclick: guard(async () => { await api("POST", `/api/admin/tenants/${t.id}/restore`); toast(`Đã khôi phục ${t.name}`); await reload(); }) }, "Khôi phục")
+        : confirmButton("Lưu trữ", "Bấm lần nữa để lưu trữ", async () => { await api("POST", `/api/admin/tenants/${t.id}/archive`); toast(`Đã lưu trữ ${t.name}`); await reload(); })));
+  }
+  const newName = h("input", { placeholder: "team-…", maxlength: 64, "aria-label": "Tên tenant mới" });
+  const create = guard(async (ev) => {
+    ev.preventDefault();
+    const t = await api("POST", "/api/admin/tenants", { name: newName.value });
+    newName.value = ""; toast(`Đã tạo ${t.name}. Thêm tenant admin cho tenant này ở Thành viên.`); await reload();
+  });
+  setKids(box, h("div", { class: "card scroll" },
+    h("p", { class: "small" }, "Lưu trữ tenant thì mọi người, kể cả org admin, không mở được tenant đó nữa, và việc nền (học, cảnh báo, topology) dừng lại. Dữ liệu vẫn giữ nguyên, khôi phục lúc nào cũng được."),
+    h("table", { class: "quota-table" },
+      h("thead", {}, h("tr", {}, ["Tên", "Thành viên", "Tenant admin", "Trạng thái", ""].map((x) => h("th", {}, x)))),
+      h("tbody", {}, list.map(row)))),
+    h("form", { class: "card", onsubmit: create }, h("h3", {}, "Tạo tenant"),
+      h("div", { class: "row" }, newName, h("button", { type: "submit" }, "Tạo")),
+      h("p", { class: "small" }, "Tenant mới dùng chính sách gốc và có sẵn kết nối xử lý dữ liệu nội bộ. Sau khi tạo, chọn tenant đó ở góc trên rồi thêm thành viên.")));
+  addKids(main, box);
+}
+
+async function usersView(main) {
+  const [users, me] = [await api("GET", "/api/admin/users"), state.me.username];
+  const notice = h("div");
+  const redraw = () => { setKids(main); return usersView(main); };
+  const roleText = (t) => `${t.name} (${t.roles.map((r) => MEMBER_ROLE_LABEL[r] || r).join(", ")})`;
+  function row(u) {
+    const self = u.username === me;
+    const name = h("input", { value: u.username, maxlength: 64, "aria-label": `Tên đăng nhập của ${u.username}` });
+    const orgAdmin = h("input", { type: "checkbox", checked: u.is_org_admin, disabled: self, "aria-label": `org admin: ${u.username}` });
+    const save = h("button", { type: "button", class: "small-btn hidden", onclick: guard(async () => {
+      await api("PATCH", `/api/admin/users/${u.id}`, { username: name.value, is_org_admin: orgAdmin.checked }); toast("Đã lưu tài khoản");
+      await (self ? refreshMe() : redraw());
+    }) }, "Lưu");
+    const dirty = () => save.classList.toggle("hidden", (name.value.trim() === u.username && orgAdmin.checked === u.is_org_admin) || !name.value.trim());
+    name.addEventListener("input", dirty); orgAdmin.addEventListener("change", dirty);
+    const reset = confirmButton("Đặt lại mật khẩu", "Bấm lần nữa để đặt lại", async () => {
+      const r = await api("POST", `/api/admin/users/${u.id}/password`, {});
+      passwordNotice(notice, u.username, r.password); notice.scrollIntoView({ block: "nearest" });
+    }, "ghost small-btn");
+    const toggle = u.disabled_at
+      ? h("button", { type: "button", class: "ghost small-btn", onclick: guard(async () => { await api("POST", `/api/admin/users/${u.id}/enable`); toast(`Đã bật lại ${u.username}`); await redraw(); }) }, "Bật lại")
+      : !self && confirmButton("Vô hiệu hóa", "Bấm lần nữa để vô hiệu hóa", async () => { await api("POST", `/api/admin/users/${u.id}/disable`); toast(`Đã vô hiệu hóa ${u.username}`); await refreshMe(); });
+    return h("tr", { class: u.disabled_at ? "muted" : "" },
+      h("td", {}, h("div", { class: "row" }, name, self && h("span", { class: "badge" }, "bạn"))),
+      h("td", {}, h("label", { class: "small" }, orgAdmin, " org admin")),
+      h("td", { class: "small" }, u.disabled_at ? h("span", { class: "badge bad", title: fmtTime(u.disabled_at) }, "đã vô hiệu hóa") : u.tenants.map(roleText).join("; ") || h("span", { class: "muted" }, "chưa thuộc tenant nào")),
+      h("td", { class: "small" }, fmtTime(u.last_login)),
+      h("td", {}, h("div", { class: "row" }, save, !u.disabled_at && reset, toggle)));
+  }
+  const username = h("input", { maxlength: 64, placeholder: "ten.dang.nhap", "aria-label": "Tên đăng nhập", autocomplete: "off" });
+  const password = h("input", { type: "password", autocomplete: "new-password", placeholder: "Để trống để tự sinh", "aria-label": "Mật khẩu" });
+  const isOrgAdmin = h("input", { type: "checkbox", "aria-label": "org admin" });
+  const tenant = h("select", { "aria-label": "Thêm vào tenant" }, h("option", { value: "" }, "Chưa thêm vào tenant"),
+    state.me.tenants.map((t) => h("option", { value: t.id, selected: t.id === state.tenant.id }, t.name)));
+  let roles = ["member"];
+  const picker = rolePicker(Object.keys(MEMBER_ROLE_LABEL), roles, (next) => { roles = next; });
+  tenant.addEventListener("change", () => picker.classList.toggle("hidden", !tenant.value));
+  const create = guard(async (ev) => {
+    ev.preventDefault();
+    if (password.value && password.value.length < 12) throw new Error("Mật khẩu cần ít nhất 12 ký tự");
+    if (tenant.value && !roles.length) throw new Error("Chọn ít nhất một vai trò");
+    const u = await api("POST", "/api/admin/users", { username: username.value, password: password.value || null, is_org_admin: isOrgAdmin.checked,
+      tenant_id: tenant.value || null, roles });
+    username.value = password.value = ""; isOrgAdmin.checked = false;
+    await redraw();
+    if (u.password) passwordNotice(main.querySelector(".password-holder"), u.username, u.password);
+    toast(`Đã tạo ${u.username}`);
+  });
+  addKids(main, h("div", { class: "password-holder" }, notice),
+    h("div", { class: "card scroll" },
+      h("p", { class: "small" }, "Sửa tên hoặc quyền org admin rồi bấm Lưu. Đặt lại mật khẩu sẽ đăng xuất mọi phiên của người đó. Vô hiệu hóa thì khóa đăng nhập và gỡ khỏi mọi tenant, còn tên vẫn hiện trong nhật ký và audit. Bật lại thì phải thêm lại vào tenant."),
+      h("table", { class: "quota-table" },
+        h("thead", {}, h("tr", {}, ["Tên đăng nhập", "Quyền", "Tenant và vai trò", "Đăng nhập gần nhất", ""].map((x) => h("th", {}, x)))),
+        h("tbody", {}, users.map(row)))),
+    h("form", { class: "card", onsubmit: create }, h("h3", {}, "Tạo tài khoản"),
+      h("div", { class: "row" }, username, password, h("label", { class: "small" }, isOrgAdmin, " org admin")),
+      h("div", { class: "row" }, tenant, picker),
+      h("div", { class: "row" }, h("button", { type: "submit" }, "Tạo tài khoản")),
+      h("p", { class: "small" }, "Để trống mật khẩu thì máy chủ sinh một mật khẩu ngẫu nhiên và hiện một lần ở đầu trang.")));
+}
 
 async function proxySettingsView(main) {
   let st = await api("GET", "/api/settings/proxy");
@@ -3136,7 +3324,9 @@ async function llmSettingsView(main) {
       h("p", { class: "small" }, "Key dùng chung cho cả tổ chức, được kiểm tra trước khi lưu, mã hóa khi lưu và không hiển thị lại. Với relay và OpenAI, bước kiểm tra gửi một tin nhắn rất ngắn; nội dung nhiệm vụ đi qua máy chủ của dịch vụ đó. Cấu hình chọn ở đây được ưu tiên hơn biến môi trường. Khi sửa, để trống ô key để giữ key cũ, với điều kiện giữ nguyên nhà cung cấp và Base URL.")));
 };
 
-VIEWS.account = async (main) => {
+VIEWS.account = (main) => (state.me.is_org_admin ? subTabs(main, [["me", "Của tôi", myAccountView], ["users", "Mọi tài khoản", usersView]]) : myAccountView(main));
+
+async function myAccountView(main) {
   const current = h("input", { type: "password", autocomplete: "current-password", "aria-label": "Mật khẩu hiện tại" });
   const next = h("input", { type: "password", autocomplete: "new-password", minlength: 12, "aria-label": "Mật khẩu mới" });
   const again = h("input", { type: "password", autocomplete: "new-password", "aria-label": "Nhập lại mật khẩu mới" });
@@ -3152,7 +3342,7 @@ VIEWS.account = async (main) => {
   addKids(main, personalSection(), h("h2", {}, "Đổi mật khẩu"), h("form", { class: "card", onsubmit: submit },
     h("div", { class: "row" }, field("Mật khẩu hiện tại", current), field("Mật khẩu mới (ít nhất 12 ký tự)", next), field("Nhập lại mật khẩu mới", again)),
     h("div", { class: "row" }, h("button", { type: "submit" }, "Đổi mật khẩu"))));
-};
+}
 
 async function boot() {
   try { state.me = await api("GET", "/api/me"); } catch { return renderLogin(); }
