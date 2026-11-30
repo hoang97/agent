@@ -325,29 +325,35 @@ input.narrow { width: 70px; }
 .kg-svg.panning { cursor: grabbing; } .kg-svg.dragging-node { cursor: move; }
 .kg-tools { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: column; gap: 4px; }
 .kg-tools .icon-btn { width: 30px; height: 30px; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; font-size: 16px; line-height: 1; }
-/* Đồ thị kiểu Obsidian: chấm phẳng, cạnh mảnh mờ; rê chuột thì phần nối liền đổi màu nhấn, phần còn lại mờ đi. */
-.kg-link { stroke: var(--muted); stroke-opacity: .28; stroke-width: .8; transition: stroke-opacity .15s, stroke .15s; }
-.kg-link.refines { stroke-dasharray: 3 3; stroke-opacity: .45; }
-.kg-link.related { stroke-opacity: .32; }
-.kg-link.contradicts { stroke: var(--bad); stroke-opacity: .75; stroke-width: 1.2; }
+/* Đồ thị "hành tinh và vệ tinh": cạnh tới thực thể mờ như quỹ đạo; cạnh giữa các KU mang nghĩa riêng nên rõ hơn.
+   Rê chuột thì phần nối liền sáng lên theo sắc của hành tinh (--focus-hue), phần còn lại mờ đi. */
+.kg-link { stroke: var(--muted); stroke-opacity: .14; stroke-width: .7; transition: stroke-opacity .15s, stroke .15s; }
+.kg-link.refines { stroke-dasharray: 3 3; stroke-opacity: .5; stroke-width: .9; }
+.kg-link.related { stroke: var(--accent); stroke-opacity: .42; stroke-width: .9; }
+.kg-link.contradicts { stroke: var(--bad); stroke-opacity: .8; stroke-width: 1.2; }
 .kg-node, .kg-ent { cursor: pointer; transition: opacity .15s; outline: none; }
 .kg-dot { stroke: none; transition: fill .15s; }
-.kg-entdot { fill: var(--muted); }
+.kg-glow { pointer-events: none; transition: transform .2s ease, opacity .2s; }
+.kg-orbit { fill: none; stroke-width: 1; stroke-dasharray: 2 3; stroke-opacity: .7; pointer-events: none; }
+.kg-ent.hover .kg-glow { transform: scale(1.35); }
+.kg-ent.sel .kg-planet { stroke: var(--text); stroke-width: 1.5; }
+.kg-svg.zoomed .kg-ku:not(.cand) { stroke: rgb(255 255 255 / .35); stroke-width: .8; }  /* vệt sáng mép vệ tinh khi phóng to */
+.kg-stars circle { fill: #fff; }
+@media (prefers-color-scheme: light) { .kg-stars { display: none; } .kg-glow { opacity: .7; } }
 .kg-ku.cand { fill: var(--side); stroke-width: 1.6; }
 .kg-ku.cand.s1 { stroke: var(--series-1); } .kg-ku.cand.s2 { stroke: var(--series-2); } .kg-ku.cand.s3 { stroke: var(--series-3); }
 .kg-ku.cand.s4 { stroke: var(--series-4); } .kg-ku.cand.s5 { stroke: var(--series-5); }
 .kg-label { display: none; fill: var(--muted); font-size: 11px; paint-order: stroke; stroke: var(--side); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; transition: opacity .15s; }
 .kg-label.on { display: inline; }  /* placeLabels() bật cho tên có chỗ, opacity theo mức phóng */
-.kg-ent-label { fill: var(--text); font-size: 11.5px; }
+.kg-ent-label { fill: var(--text); font-size: 11.5px; font-weight: 600; }
 .kg-svg.focus .kg-node:not(.near), .kg-svg.focus .kg-ent:not(.near) { opacity: .15; }
 .kg-svg.focus .kg-label:not(.near) { opacity: .15 !important; }
 .kg-svg.focus .kg-label.near { fill: var(--text); }
 .kg-svg.focus .kg-link:not(.near) { stroke-opacity: .05; }
-.kg-svg.focus .kg-link.near { stroke: var(--accent); stroke-opacity: .9; stroke-width: 1.3; }
+.kg-svg.focus .kg-link.near { stroke: var(--focus-hue, var(--accent)); stroke-opacity: .9; stroke-width: 1.3; }
 .kg-svg.focus .kg-link.near.contradicts { stroke: var(--bad); }
-.kg-ent.hover .kg-entdot, .kg-ent.sel .kg-entdot, .kg-ent:focus-visible .kg-entdot { fill: var(--accent); }
 .kg-node.hover .kg-dot, .kg-node.sel .kg-dot, .kg-node:focus-visible .kg-dot { stroke: var(--text); stroke-width: 1.5; }
-.ent-sw { background: var(--muted); border-radius: 50%; }
+.ent-sw { background: radial-gradient(circle at 35% 32%, #fff, #8b7cf6 55%); box-shadow: 0 0 6px 1px #8b7cf6aa; border-radius: 50%; }
 .sw-badge { color: #fff; }
 
 .rbac { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; }

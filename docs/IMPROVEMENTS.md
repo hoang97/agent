@@ -591,7 +591,9 @@ Tham khảo web app của AWS DevOps Agent. Nguyên tắc: người dùng không
   gộp duyệt và tra: chip trạng thái (Ứng viên kèm số), ô tìm, sắp xếp, mỗi KU một dòng mới nhất trước, bấm hoặc Enter để mở nội dung,
   nguồn và lịch sử ngay dưới dòng, Chấp nhận/Loại ngay trên dòng, phím `j`/`k`/`a`/`x`, "Tải thêm". Mâu thuẫn và đề xuất gộp thu vào dải
   "Cần quyết định" đóng sẵn, không còn đẩy ứng viên xuống dưới. Bảo trì có "Chạy học ngay", kiểm tra kho, tìm KU trùng.
-- **Đồ thị kiểu Obsidian:** chấm tròn phẳng (thực thể xám, KU theo màu loại, ứng viên vòng rỗng), cạnh mảnh mờ, tên nằm dưới nút và hiện
+- **Đồ thị kiểu Obsidian, "hành tinh và vệ tinh":** thực thể là quả cầu sáng có quầng (to và đậm theo số KU; thực thể từ 5 KU mang một sắc
+  lạnh riêng cố định theo tên, thực thể nhỏ màu bạc, công cụ có vòng quỹ đạo nét đứt), KU là vệ tinh chấm nhỏ theo màu loại (ứng viên
+  vòng rỗng); cạnh tới thực thể mờ như quỹ đạo, cạnh giữa các KU rõ hơn; nền sao mờ ở giao diện tối; cạnh mảnh mờ, tên nằm dưới nút và hiện
   dần khi phóng to (thực thể từ 6 KU luôn hiện); rê chuột thì cạnh và nút nối liền đổi màu nhấn, phần còn lại mờ đi; kéo một nút thì mô
   phỏng lực chạy lại, các nút nối với nó đi theo rồi lắng xuống. Zoom ngữ nghĩa: vị trí giãn theo zoom, nút to theo căn bậc hai, chữ giữ
   cỡ trên màn hình; tên đè tên khác thì ẩn. Bấm nút vẫn mở chi tiết nổi. Danh sách dưới đồ thị là dòng gọn mới nhất trước. Lăn chuột trên đồ thị để phóng to/thu nhỏ quanh con trỏ (trang không cuộn). Dàn lực mới: lực đẩy giảm theo 1/d², cạnh tới thực thể dài theo số KU nối
