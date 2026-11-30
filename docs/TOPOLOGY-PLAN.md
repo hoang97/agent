@@ -189,7 +189,7 @@ cho service chưa instrument. Dynatrace Smartscape nối topology ngang (service
 - **Cardinality:** span-metrics bỏ `span_name`; `max_active_series` 20000. Prometheus hiện có khoảng 454k series.
 - **Quyền:** aiops đọc API Tempo qua `kubectl get --raw …/services/tempo:3200/proxy/…`. Role riêng chỉ cấp `get` trên `services/proxy` với `resourceNames: ["tempo:3200"]`.
   aiops vẫn coi `services/proxy` là nhạy cảm (`k8s_rbac.SENSITIVE`) và không tự cấp.
-- Tuỳ chọn: thêm PVC cho Tempo; hiện trace mất khi pod restart.
+- Cấu hình nằm ở values devtest của repo chart CMP (MR `feat/tempo-service-graph`). Tempo đã có PVC 50Gi nên trace giữ qua restart.
 
 ### P2. Tầng ứng dụng trong `topology.py`
 
