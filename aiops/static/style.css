@@ -304,7 +304,20 @@ input.narrow { width: 70px; }
 /* Theo độ rộng khung (màn thường mở cạnh chat), không theo viewport: hẹp thì chi tiết xuống dưới đồ thị. */
 .kg-wrap { container-type: inline-size; }
 .kg-split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr); gap: 12px; align-items: start; }
-@container (max-width: 1080px) { .kg-split { grid-template-columns: 1fr; } .kg-detail { position: static; } }
+.kg-split { position: relative; }
+.kg-detail { position: sticky; top: 0; overflow-y: auto; max-height: 680px; }
+.kg-detail .row:first-of-type { margin-top: 0; padding-right: 30px; }
+.kg-detail-close { position: absolute; top: 8px; right: 8px; }
+.kg-split > .kg-detail.empty .kg-detail-close { display: none; }
+/* Khung vừa: đồ thị chiếm cả bề ngang, chi tiết nổi ở góc phải (né cột nút phóng to); chưa chọn gì thì ẩn. */
+@container (max-width: 1080px) {
+  .kg-split { grid-template-columns: 1fr; }
+  .kg-detail { position: absolute; top: 64px; right: 52px; width: min(340px, 48%); max-height: calc(100% - 80px); z-index: 4; margin: 0;
+    box-shadow: 0 8px 24px rgb(0 0 0 / .28); }
+  .kg-detail.empty { display: none; }
+}
+/* Khung rất hẹp: nổi thì che hết đồ thị, nên chi tiết nằm dưới. */
+@container (max-width: 560px) { .kg-detail { position: relative; width: auto; max-height: none; box-shadow: none; } .kg-detail.empty { display: block; } }
 .kg-list-head h3 { margin: 0; }
 .kg-graph { padding: 8px; }
 .kg-canvas { position: relative; border-radius: 8px; background: var(--side); overflow: hidden; }
@@ -324,6 +337,10 @@ input.narrow { width: 70px; }
 .kg-ent rect { fill: var(--panel); stroke: var(--text); stroke-width: 2; }
 .kg-label { fill: var(--text); font-size: 14px; paint-order: stroke; stroke: var(--side); stroke-width: 4px; stroke-linejoin: round; pointer-events: none; }
 .kg-ent .kg-label { font-weight: 600; }
+/* Thực thể ít KU chỉ hiện tên khi phóng to, rê chuột hay đang chọn, để tên các thực thể lớn không bị chồng. */
+.kg-ent.minor .kg-label { display: none; }
+.kg-svg.zoomed .kg-ent.minor .kg-label, .kg-ent.minor.near .kg-label, .kg-ent.minor.sel .kg-label, .kg-ent.minor:hover .kg-label { display: inline; }
+.kg-svg.focus .kg-ent.minor:not(.near) .kg-label { display: none; }
 .kg-ku-label { display: none; font-size: 12.5px; }
 .kg-ku-label.pin, .kg-svg.zoomed .kg-ku-label, .kg-node.near .kg-ku-label, .kg-node.sel .kg-ku-label { display: inline; }
 .kg-svg.focus .kg-node:not(.near), .kg-svg.focus .kg-ent:not(.near) { opacity: .18; }
@@ -333,7 +350,6 @@ input.narrow { width: 70px; }
 .kg-ent.sel rect, .kg-ent:focus-visible rect { fill: var(--accent); stroke: var(--accent); }
 .ent-sw { background: var(--panel); border: 1.5px solid var(--muted); border-radius: 2px; }
 .sw-badge { color: #fff; }
-.kg-detail { position: sticky; top: 0; }
 
 .rbac { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
 .rbac .card { margin: 8px 0; }
