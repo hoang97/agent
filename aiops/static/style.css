@@ -335,14 +335,13 @@ input.narrow { width: 70px; }
 .kg-ku.cand.s1 { stroke: var(--series-1); } .kg-ku.cand.s2 { stroke: var(--series-2); } .kg-ku.cand.s3 { stroke: var(--series-3); }
 .kg-ku.cand.s4 { stroke: var(--series-4); } .kg-ku.cand.s5 { stroke: var(--series-5); }
 .kg-ent rect { fill: var(--panel); stroke: var(--text); stroke-width: 1.5; }
-.kg-label { fill: var(--text); font-size: 11px; paint-order: stroke; stroke: var(--side); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
-.kg-ent .kg-label { font-weight: 600; }
+.kg-label { display: none; fill: var(--text); font-size: 12px; paint-order: stroke; stroke: var(--side); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+.kg-label.on { display: inline; }  /* placeLabels() bật cho tên có chỗ */
+.kg-svg.focus .kg-label:not(.near) { opacity: .25; }
+.kg-ent-label { font-weight: 600; }
 /* Thực thể ít KU chỉ hiện tên khi phóng to, rê chuột hay đang chọn, để tên các thực thể lớn không bị chồng. */
-.kg-ent.minor .kg-label { display: none; }
-.kg-svg.zoomed .kg-ent.minor .kg-label, .kg-ent.minor.near .kg-label, .kg-ent.minor.sel .kg-label, .kg-ent.minor:hover .kg-label { display: inline; }
-.kg-svg.focus .kg-ent.minor:not(.near) .kg-label { display: none; }
-.kg-ku-label { display: none; font-size: 9.5px; }
-.kg-ku-label.pin, .kg-svg.zoomed2 .kg-ku-label, .kg-node.sel .kg-ku-label, .kg-node:hover .kg-ku-label { display: inline; }
+.kg-ku-label { font-size: 11px; fill: var(--muted); }
+.kg-ku-label.near { fill: var(--text); }
 .kg-svg.focus .kg-node:not(.near), .kg-svg.focus .kg-ent:not(.near) { opacity: .18; }
 .kg-svg.focus .kg-link:not(.near) { stroke-opacity: .06; }
 .kg-svg.focus .kg-link.near { stroke-opacity: .85; stroke-width: 1.5; }

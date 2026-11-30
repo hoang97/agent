@@ -101,8 +101,8 @@ Tab con bản đầu: `Chờ duyệt (n)` · `Kho` · `Đồ thị` · `Runbook`
 ### 6. Đồ thị co theo khung (D)
 
 - `ResizeObserver` trên `.kg-canvas`: W lấy theo độ rộng khung, H = clamp(0.65·W, 320, 640); chạy lại `fit()`, không chạy lại layout lực.
-- Đã làm thêm: cuộn chuột thường cuộn trang, Ctrl + cuộn mới phóng to; tên thực thể nhỏ và tên KU hiện dần theo mức phóng so với lúc
-  vừa khung (đã thử giữ nút và chữ cỡ cố định khi zoom: chữ to và chồng nhau ở toàn cảnh, người dùng muốn toàn cảnh nhỏ gọn hơn); chi tiết nằm cạnh đồ thị khi khung ≥ 1080px, nổi trên góc phải đồ thị khi
+- Đã làm thêm: cuộn chuột thường cuộn trang, Ctrl + cuộn mới phóng to; zoom ngữ nghĩa (vị trí theo k, nút theo (k/k₀)^0,35, chữ cố định)
+  và đặt tên tham lam không đè nhau. Đã thử và bỏ: nút và chữ cỡ cố định (chữ to, chồng nhau), nút và chữ phóng cùng zoom (thô khi phóng); chi tiết nằm cạnh đồ thị khi khung ≥ 1080px, nổi trên góc phải đồ thị khi
   560–1080px, xuống dưới khi hẹp hơn. Dàn lực 1/d², cạnh dài theo bậc thực thể, bước tách chồng lấn.
 - `kg-split` dùng container query (`container-type: inline-size` trên khung màn) thay cho `@media (max-width: 900px)`. Khung hẹp thì chi tiết
   hiện thành ngăn kéo dưới đồ thị.

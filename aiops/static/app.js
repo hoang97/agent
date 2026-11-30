@@ -2412,46 +2412,81 @@ function graphCanvas({ nodes, links, W, H, onKu, onEntity, selected, highlight }
   let view = { k: 1, x: 0, y: 0 };
   const layer = svg("g", {});
   const linkEls = links.map((l) => { const a = pos.get(l.source), b = pos.get(l.target); return a && b ? { l, el: svg("line", { class: "kg-link " + l.rel }) } : null; }).filter(Boolean);
-  const nodeEls = new Map();
+  const nodeEls = new Map(), shapes = new Map(), texts = new Map();
   for (const n of nodes) {
-    const g = svg("g", { class: n.entity ? "kg-ent" + (n.deg < 5 ? " minor" : "") : "kg-node", tabindex: 0, role: "button",
+    const g = svg("g", { class: n.entity ? "kg-ent" : "kg-node", tabindex: 0, role: "button",
       "aria-label": n.entity ? "Thực thể " + n.entity : n.ku.title });
-    if (n.entity) {
-      addKids(g, svg("rect", { x: -n.r, y: -n.r, width: n.r * 2, height: n.r * 2, rx: 3 }),
-        svg("text", { class: "kg-label", x: n.r + 5, y: 5 }, n.entity.length > 24 ? n.entity.slice(0, 23) + "…" : n.entity), svg("title", {}, `${n.entity} · ${n.deg} tri thức`));
-    } else {
-      addKids(g, svg("circle", { class: `kg-ku ${KIND_CLASS[n.ku.kind]}${n.ku.status !== "active" ? " cand" : ""}`, r: n.r }), svg("text", { class: "kg-label kg-ku-label" + (n.pin ? " pin" : ""), x: n.r + 5, y: 5 },
-        n.ku.title.length > 26 ? n.ku.title.slice(0, 25) + "…" : n.ku.title), svg("title", {}, n.ku.title));
-    }
-    nodeEls.set(n.id, g);
+    n.label = n.entity ? (n.entity.length > 28 ? n.entity.slice(0, 27) + "…" : n.entity) : (n.ku.title.length > 30 ? n.ku.title.slice(0, 29) + "…" : n.ku.title);
+    const shape = n.entity ? svg("rect", { rx: 2.5 }) : svg("circle", { class: `kg-ku ${KIND_CLASS[n.ku.kind]}${n.ku.status !== "active" ? " cand" : ""}` });
+    const text = svg("text", { class: "kg-label" + (n.entity ? " kg-ent-label" : " kg-ku-label") }, n.label);
+    addKids(g, shape, svg("title", {}, n.entity ? `${n.entity} · ${n.deg} tri thức` : n.ku.title));
+    nodeEls.set(n.id, g); shapes.set(n.id, shape); texts.set(n.id, text);
   }
-  addKids(layer, ...linkEls.map((x) => x.el), ...nodeEls.values());
+  // Tên nằm ở lớp riêng trên cùng để nút không vẽ đè lên chữ.
+  addKids(layer, ...linkEls.map((x) => x.el), ...nodeEls.values(), svg("g", { class: "kg-labels" }, ...texts.values()));
   const el = svg("svg", { class: "kg-svg", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Đồ thị tri thức, Ctrl + cuộn để phóng to, kéo để di chuyển" }, layer);
 
+  // Zoom ngữ nghĩa: vị trí giãn theo k; nút to lên chậm hơn nhiều (căn bậc ~1/3 của mức phóng so với lúc vừa khung); chữ giữ cỡ trên màn
+  // hình. Tên chỉ hiện khi có chỗ, xếp theo ưu tiên (xem placeLabels), nên không bao giờ đè lên nhau.
+  let baseK = 1, size = null, hoverId = null, raf = 0;
+  const sx = (x) => x * view.k + view.x, sy = (y) => y * view.k + view.y;
+  const scale = () => Math.max(0.6, Math.min(1.8, Math.pow(view.k / baseK, 0.35)));
   const placeLinks = (only) => linkEls.forEach(({ l, el: line }) => {
     if (only && l.source !== only && l.target !== only) return;
     const a = pos.get(l.source), b = pos.get(l.target);
-    line.setAttribute("x1", a.x); line.setAttribute("y1", a.y); line.setAttribute("x2", b.x); line.setAttribute("y2", b.y);
+    line.setAttribute("x1", sx(a.x)); line.setAttribute("y1", sy(a.y)); line.setAttribute("x2", sx(b.x)); line.setAttribute("y2", sy(b.y));
   });
-  const placeNode = (n) => nodeEls.get(n.id).setAttribute("transform", `translate(${n.x},${n.y})`);
-  // Nút và chữ co giãn cùng zoom: toàn cảnh gọn, phóng to mới đọc chữ. Tên hiện dần theo mức phóng so với lúc vừa khung (baseK):
-  // ×1,6 thêm tên thực thể nhỏ, ×3,2 thêm tên KU (sớm hơn thì vùng giữa đông nút chữ chồng nhau); rê chuột luôn thấy tên.
-  let baseK = 1;
-  const apply = () => {
-    layer.setAttribute("transform", `translate(${view.x},${view.y}) scale(${view.k})`);
-    el.classList.toggle("zoomed", view.k >= baseK * 1.6);
-    el.classList.toggle("zoomed2", view.k >= baseK * 3.2);
+  const placeNode = (n) => {
+    const x = sx(n.x), y = sy(n.y), t = texts.get(n.id);
+    nodeEls.get(n.id).setAttribute("transform", `translate(${x},${y})`);
+    t.setAttribute("x", x + n.r * (size || 1) + 4); t.setAttribute("y", y + 4);
   };
-  nodes.forEach(placeNode); placeLinks();
+  const resize = () => {
+    const s = Math.round(scale() * 50) / 50;
+    if (s === size) return;
+    size = s;
+    for (const n of nodes) {
+      const r = n.r * s, sh = shapes.get(n.id);
+      if (n.entity) { sh.setAttribute("x", -r); sh.setAttribute("y", -r); sh.setAttribute("width", 2 * r); sh.setAttribute("height", 2 * r); }
+      else sh.setAttribute("r", r);
+    }
+  };
+  // Đặt tên tham lam: ưu tiên nút đang rê/chọn, rồi nút kề nút đang chọn, thực thể nhiều KU, KU được dùng nhiều. Tên KU chỉ xét khi đã phóng
+  // ≥ 1,8 lần (hoặc nút kề/đang chọn). Một tên chỉ hiện khi khung của nó không đè tên đã đặt hay một nút khác (trừ thực thể lớn).
+  const LH = 15, CW = { ent: 6.6, ku: 6.1 };  // cao dòng và bề rộng trung bình một ký tự ở cỡ chữ trong CSS
+  function placeLabels() {
+    raf = 0;
+    const z = view.k / baseK, placed = [], blocks = [];
+    const hit = (b, list) => list.some((o) => o[0] < b[2] && b[0] < o[2] && o[1] < b[3] && b[1] < o[3]);
+    const cand = [];
+    for (const n of nodes) {
+      const x = sx(n.x), y = sy(n.y), r = n.r * size, g = nodeEls.get(n.id);
+      texts.get(n.id).classList.remove("on");
+      if (x < -200 || x > W + 10 || y < -10 || y > H + 10) continue;
+      blocks.push([x - r, y - r, x + r, y + r, n.id]);
+      const hot = n.id === hoverId || g.classList.contains("sel") ? 2 : focusId && g.classList.contains("near") ? 1 : 0;
+      if (!n.entity && !hot && !n.pin && z < 1.8) continue;
+      cand.push({ n, g, x, y, r, p: hot * 1e6 + (n.pin ? 5e5 : 0) + (n.entity ? 1e4 + n.deg * 100 : (n.ku.helpful_cnt || 0)) });
+    }
+    cand.sort((a, b) => b.p - a.p);
+    for (const c of cand) {
+      const x0 = c.x + c.r + 3, b = [x0, c.y - LH / 2, x0 + c.n.label.length * (c.n.entity ? CW.ent : CW.ku), c.y + LH / 2];
+      const forced = c.p >= 2e6, hub = c.n.entity && c.n.deg >= 6;  // thực thể lớn thường nằm giữa cụm, được đè lên nút nhưng không đè tên
+      if (!forced && (hit(b, placed) || (!hub && hit(b, blocks.filter((o) => o[4] !== c.n.id))))) continue;
+      placed.push(b); texts.get(c.n.id).classList.add("on");
+    }
+  }
+  const labelsSoon = () => { if (!raf) raf = requestAnimationFrame(placeLabels); };
+  const apply = () => { resize(); nodes.forEach(placeNode); placeLinks(); labelsSoon(); };
 
   function fit() {
     if (!nodes.length) return;
     const xs = nodes.map((n) => n.x), ys = nodes.map((n) => n.y);
-    const P = 24, LABEL = 90;  // đệm và chỗ cho tên ở mép phải, đơn vị của đồ thị
-    const x0 = Math.min(...xs) - P, y0 = Math.min(...ys) - P, dx = Math.max(...xs) + P + LABEL - x0, dy = Math.max(...ys) + P - y0;
-    const k = Math.min(2, W / dx, H / dy);
-    view = { k, x: (W - dx * k) / 2 - x0 * k, y: (H - dy * k) / 2 - y0 * k };
-    baseK = k;
+    const P = 24, LABEL = 110;  // đệm và chỗ cho tên ở mép phải, px màn hình (chữ không co theo zoom)
+    const x0 = Math.min(...xs), y0 = Math.min(...ys), dx = Math.max(...xs) - x0 || 1, dy = Math.max(...ys) - y0 || 1;
+    const k = Math.min(2, (W - 2 * P - LABEL) / dx, (H - 2 * P) / dy);
+    view = { k, x: P + (W - 2 * P - LABEL - dx * k) / 2 - x0 * k, y: P + (H - 2 * P - dy * k) / 2 - y0 * k };
+    baseK = k; size = null;
     apply();
   }
   const toSvg = (ev) => { const p = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(el.getScreenCTM().inverse()); return { x: p.x, y: p.y }; };
@@ -2479,7 +2514,7 @@ function graphCanvas({ nodes, links, W, H, onKu, onEntity, selected, highlight }
     if (drag.id) {
       const n = pos.get(drag.id);
       n.x = drag.n.x + dx / view.k; n.y = drag.n.y + dy / view.k;
-      placeNode(n); placeLinks(drag.id);
+      placeNode(n); placeLinks(drag.id); labelsSoon();
     } else {
       view = { ...view, x: drag.view.x + dx, y: drag.view.y + dy }; apply();
     }
@@ -2496,12 +2531,15 @@ function graphCanvas({ nodes, links, W, H, onKu, onEntity, selected, highlight }
   el.addEventListener("dblclick", (ev) => { if (!ev.target.closest(".kg-node, .kg-ent")) fit(); });
 
   // Rê chuột lên một nút: làm mờ phần không nối với nó để thấy cụm liên quan; rời chuột thì về nút đang chọn (highlight).
-  let pinned = highlight || null;
+  let pinned = highlight || null, focusId = null;
   const focus = (id) => {
+    hoverId = id || null;
     id = id || pinned;
+    focusId = id;
+    labelsSoon();
     const near = id ? adj.get(id) : null;
     el.classList.toggle("focus", !!near);
-    nodeEls.forEach((g, nid) => g.classList.toggle("near", !!near && near.has(nid)));
+    nodeEls.forEach((g, nid) => { const on = !!near && near.has(nid); g.classList.toggle("near", on); texts.get(nid).classList.toggle("near", on); });
     linkEls.forEach(({ l, el: line }) => line.classList.toggle("near", !!near && (l.source === id || l.target === id)));
   };
   function select(id) { nodeEls.forEach((g, nid) => g.classList.toggle("sel", nid === id)); }

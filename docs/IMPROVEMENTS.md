@@ -591,10 +591,11 @@ Tham khảo web app của AWS DevOps Agent. Nguyên tắc: người dùng không
   gộp duyệt và tra: chip trạng thái (Ứng viên kèm số), ô tìm, sắp xếp, mỗi KU một dòng mới nhất trước, bấm hoặc Enter để mở nội dung,
   nguồn và lịch sử ngay dưới dòng, Chấp nhận/Loại ngay trên dòng, phím `j`/`k`/`a`/`x`, "Tải thêm". Mâu thuẫn và đề xuất gộp thu vào dải
   "Cần quyết định" đóng sẵn, không còn đẩy ứng viên xuống dưới. Bảo trì có "Chạy học ngay", kiểm tra kho, tìm KU trùng.
-- **Đồ thị gọn và đọc được khi phóng to:** toàn cảnh vừa khung, nút và chữ co giãn cùng zoom; danh sách dưới đồ thị là dòng gọn mới nhất
-  trước. Lăn chuột cuộn trang; Ctrl + lăn hay nút + để phóng to. Dàn lực mới: lực đẩy giảm theo 1/d², cạnh tới thực thể dài theo số KU nối
+- **Đồ thị gọn và đọc được khi phóng to:** zoom ngữ nghĩa: vị trí giãn theo zoom, nút to lên chậm (mũ 0,35), chữ giữ 12px trên màn hình
+  và nằm ở lớp trên cùng; tên chỉ hiện khi có chỗ, đặt tham lam theo ưu tiên (đang rê/chọn → kề nút đang chọn → thực thể nhiều KU → KU
+  được dùng nhiều), nên không đè nhau; danh sách dưới đồ thị là dòng gọn mới nhất trước. Lăn chuột cuộn trang; Ctrl + lăn hay nút + để phóng to. Dàn lực mới: lực đẩy giảm theo 1/d², cạnh tới thực thể dài theo số KU nối
   vào, bước tách nút chồng nhau (đo trên 106 nút: 0 cặp chồng, đồ thị ~750 đơn vị thay vì ~3000 nên vừa khung không còn thu nút tí hon).
-  Tên hiện dần: thực thể lớn luôn có tên, thực thể dưới 5 KU từ ×1,6, tên KU từ ×3,2 so với lúc vừa khung; rê chuột luôn thấy tên.
+  Tên KU được xét từ ×1,8 so với lúc vừa khung; rê chuột luôn thấy tên.
   Khung chưa tới 1080px thì chi tiết nổi ở góc phải đồ thị (có nút đóng), chỉ xuống dưới khi khung dưới 560px.
 - **Runbook dạng cây thư mục:** như GitHub, lọc theo tên file, nội dung hiện dạng định dạng (có nút xem thô); lịch sử publish và golden
   task gập lại.
