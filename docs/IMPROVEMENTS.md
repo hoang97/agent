@@ -591,11 +591,11 @@ Tham khảo web app của AWS DevOps Agent. Nguyên tắc: người dùng không
   gộp duyệt và tra: chip trạng thái (Ứng viên kèm số), ô tìm, sắp xếp, mỗi KU một dòng mới nhất trước, bấm hoặc Enter để mở nội dung,
   nguồn và lịch sử ngay dưới dòng, Chấp nhận/Loại ngay trên dòng, phím `j`/`k`/`a`/`x`, "Tải thêm". Mâu thuẫn và đề xuất gộp thu vào dải
   "Cần quyết định" đóng sẵn, không còn đẩy ứng viên xuống dưới. Bảo trì có "Chạy học ngay", kiểm tra kho, tìm KU trùng.
-- **Đồ thị đọc được ở khung cạnh chat:** khung vẽ theo độ rộng thật, nút và chữ không co khi thu nhỏ, danh sách dưới đồ thị là dòng gọn
-  mới nhất trước. Lăn chuột cuộn trang; Ctrl + lăn để phóng to. Dàn lực theo cỡ thật của nút: lực đẩy giảm theo 1/d², cạnh tới thực thể
-  dài theo số KU nối vào, thêm bước tách nút chồng nhau, và "vừa khung" không thu dưới 0,75, nên nút không còn dính nhau (đo trên 106 nút:
-  0 cặp chồng, rộng ~750px thay vì ~3000px). Thực thể dưới 5 KU chỉ hiện tên khi phóng to hay rê chuột. Khung chưa tới 1080px thì chi tiết
-  nổi ở góc phải đồ thị (có nút đóng), chỉ xuống dưới khi khung dưới 560px.
+- **Đồ thị gọn và đọc được khi phóng to:** toàn cảnh vừa khung, nút và chữ co giãn cùng zoom; danh sách dưới đồ thị là dòng gọn mới nhất
+  trước. Lăn chuột cuộn trang; Ctrl + lăn hay nút + để phóng to. Dàn lực mới: lực đẩy giảm theo 1/d², cạnh tới thực thể dài theo số KU nối
+  vào, bước tách nút chồng nhau (đo trên 106 nút: 0 cặp chồng, đồ thị ~750 đơn vị thay vì ~3000 nên vừa khung không còn thu nút tí hon).
+  Tên hiện dần: thực thể lớn luôn có tên, thực thể dưới 5 KU từ ×1,6, tên KU từ ×3,2 so với lúc vừa khung; rê chuột luôn thấy tên.
+  Khung chưa tới 1080px thì chi tiết nổi ở góc phải đồ thị (có nút đóng), chỉ xuống dưới khi khung dưới 560px.
 - **Runbook dạng cây thư mục:** như GitHub, lọc theo tên file, nội dung hiện dạng định dạng (có nút xem thô); lịch sử publish và golden
   task gập lại.
 - **Nút và khoảng cách:** nút có trạng thái hover, chữ đậm vừa; nút đứng sau ô nhập, tiêu đề mục sau hàng nút có khoảng cách; link ngoài

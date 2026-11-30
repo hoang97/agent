@@ -2354,11 +2354,11 @@ function forceLayout(nodes, links, W, H) {
   const idx = new Map(nodes.map((n, i) => [n.id, i]));
   // Nút và chữ không co theo zoom, nên hai nút trùng chỗ thì phóng to cũng không tách ra: dàn theo cỡ thật, khoảng cách tối thiểu
   // giữa hai nút là tổng bán kính + GAP, và cạnh tới thực thể dài ra theo số KU nối vào nó để vòng quanh thực thể lớn đủ chỗ.
-  const GAP = 18;
+  const GAP = 26;
   const deg = new Array(nodes.length).fill(0);
   const L = links.map((l) => [idx.get(l.source), idx.get(l.target)]).filter(([a, b]) => a !== undefined && b !== undefined);
   for (const [a, b] of L) { deg[a]++; deg[b]++; }
-  const rest = ([a, b]) => 46 + 7 * Math.sqrt(Math.max(deg[a], deg[b]));
+  const rest = ([a, b]) => 54 + 8 * Math.sqrt(Math.max(deg[a], deg[b]));
   const spread = 22 * Math.sqrt(nodes.length);
   nodes.forEach((n, i) => { const a = i * 2.39996, r = spread * Math.sqrt((i + 1) / nodes.length); n.x = W / 2 + Math.cos(a) * r; n.y = H / 2 + Math.sin(a) * r; });
   const separate = (strength) => {
@@ -2418,34 +2418,40 @@ function graphCanvas({ nodes, links, W, H, onKu, onEntity, selected, highlight }
       "aria-label": n.entity ? "Thực thể " + n.entity : n.ku.title });
     if (n.entity) {
       addKids(g, svg("rect", { x: -n.r, y: -n.r, width: n.r * 2, height: n.r * 2, rx: 3 }),
-        svg("text", { class: "kg-label", x: n.r + 5, y: 5 }, n.entity.length > 30 ? n.entity.slice(0, 29) + "…" : n.entity), svg("title", {}, `${n.entity} · ${n.deg} tri thức`));
+        svg("text", { class: "kg-label", x: n.r + 5, y: 5 }, n.entity.length > 24 ? n.entity.slice(0, 23) + "…" : n.entity), svg("title", {}, `${n.entity} · ${n.deg} tri thức`));
     } else {
       addKids(g, svg("circle", { class: `kg-ku ${KIND_CLASS[n.ku.kind]}${n.ku.status !== "active" ? " cand" : ""}`, r: n.r }), svg("text", { class: "kg-label kg-ku-label" + (n.pin ? " pin" : ""), x: n.r + 5, y: 5 },
-        n.ku.title.length > 40 ? n.ku.title.slice(0, 39) + "…" : n.ku.title), svg("title", {}, n.ku.title));
+        n.ku.title.length > 26 ? n.ku.title.slice(0, 25) + "…" : n.ku.title), svg("title", {}, n.ku.title));
     }
     nodeEls.set(n.id, g);
   }
   addKids(layer, ...linkEls.map((x) => x.el), ...nodeEls.values());
   const el = svg("svg", { class: "kg-svg", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Đồ thị tri thức, Ctrl + cuộn để phóng to, kéo để di chuyển" }, layer);
 
-  // Zoom chỉ đổi vị trí (tọa độ màn hình = x·k + dịch), không phóng nút và chữ: khung hẹp hay thu nhỏ vẫn đọc được tên.
-  const sx = (x) => x * view.k + view.x, sy = (y) => y * view.k + view.y;
   const placeLinks = (only) => linkEls.forEach(({ l, el: line }) => {
     if (only && l.source !== only && l.target !== only) return;
     const a = pos.get(l.source), b = pos.get(l.target);
-    line.setAttribute("x1", sx(a.x)); line.setAttribute("y1", sy(a.y)); line.setAttribute("x2", sx(b.x)); line.setAttribute("y2", sy(b.y));
+    line.setAttribute("x1", a.x); line.setAttribute("y1", a.y); line.setAttribute("x2", b.x); line.setAttribute("y2", b.y);
   });
-  const placeNode = (n) => nodeEls.get(n.id).setAttribute("transform", `translate(${sx(n.x)},${sy(n.y)})`);
-  const apply = () => { nodes.forEach(placeNode); placeLinks(); el.classList.toggle("zoomed", view.k >= 1.2); };
+  const placeNode = (n) => nodeEls.get(n.id).setAttribute("transform", `translate(${n.x},${n.y})`);
+  // Nút và chữ co giãn cùng zoom: toàn cảnh gọn, phóng to mới đọc chữ. Tên hiện dần theo mức phóng so với lúc vừa khung (baseK):
+  // ×1,6 thêm tên thực thể nhỏ, ×3,2 thêm tên KU (sớm hơn thì vùng giữa đông nút chữ chồng nhau); rê chuột luôn thấy tên.
+  let baseK = 1;
+  const apply = () => {
+    layer.setAttribute("transform", `translate(${view.x},${view.y}) scale(${view.k})`);
+    el.classList.toggle("zoomed", view.k >= baseK * 1.6);
+    el.classList.toggle("zoomed2", view.k >= baseK * 3.2);
+  };
+  nodes.forEach(placeNode); placeLinks();
 
   function fit() {
     if (!nodes.length) return;
     const xs = nodes.map((n) => n.x), ys = nodes.map((n) => n.y);
-    const P = 28, LABEL = 140;  // đệm và chỗ cho tên bên phải, tính bằng px màn hình vì nút và chữ không co theo zoom
-    const x0 = Math.min(...xs), y0 = Math.min(...ys), dx = Math.max(...xs) - x0 || 1, dy = Math.max(...ys) - y0 || 1;
-    // Không thu dưới 0,75: dàn lực đã chừa khoảng cách theo cỡ thật, thu thêm thì nút lại chạm nhau. Đồ thị lớn hơn khung thì kéo để xem.
-    const k = Math.max(0.75, Math.min(2.5, (W - 2 * P - LABEL) / dx, (H - 2 * P) / dy));
-    view = { k, x: P + (W - 2 * P - LABEL - dx * k) / 2 - x0 * k, y: P + (H - 2 * P - dy * k) / 2 - y0 * k };
+    const P = 24, LABEL = 90;  // đệm và chỗ cho tên ở mép phải, đơn vị của đồ thị
+    const x0 = Math.min(...xs) - P, y0 = Math.min(...ys) - P, dx = Math.max(...xs) + P + LABEL - x0, dy = Math.max(...ys) + P - y0;
+    const k = Math.min(2, W / dx, H / dy);
+    view = { k, x: (W - dx * k) / 2 - x0 * k, y: (H - dy * k) / 2 - y0 * k };
+    baseK = k;
     apply();
   }
   const toSvg = (ev) => { const p = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(el.getScreenCTM().inverse()); return { x: p.x, y: p.y }; };
@@ -2604,11 +2610,11 @@ async function knowledgeGraphView(main) {
     const deg = new Map();
     for (const k of data.nodes) for (const e of k.entities) deg.set(e, (deg.get(e) || 0) + 1);
     // Thực thể chỉ có một tri thức không giúp thấy liên hệ, trừ khi đang lọc theo nó.
-    const ents = [...deg].filter(([e, n]) => n >= 2 || e === entity).map(([e, n]) => ({ id: "e:" + e, entity: e, deg: n, r: 8 + Math.min(8, n) }));
+    const ents = [...deg].filter(([e, n]) => n >= 2 || e === entity).map(([e, n]) => ({ id: "e:" + e, entity: e, deg: n, r: 6 + Math.min(6, n * 0.6) }));
     const entSet = new Set(ents.map((e) => e.entity));
     const top = new Set(data.nodes.filter((k) => k.score !== undefined).slice(0, 5).map((k) => k.id));
     const nodes = [...ents, ...data.nodes.map((k) => ({ id: k.id, ku: k, pin: top.has(k.id),
-      r: k.score !== undefined ? 8 + Math.min(7, k.score * 10) : 8 + Math.min(6, Math.sqrt(k.helpful_cnt || 0) * 1.8) }))];
+      r: k.score !== undefined ? 6 + Math.min(6, k.score * 8) : 6 + Math.min(5, Math.sqrt(k.helpful_cnt || 0) * 1.5) }))];
     const links = [...data.nodes.flatMap((k) => k.entities.filter((e) => entSet.has(e)).map((e) => ({ source: k.id, target: "e:" + e, rel: "entity" }))),
       ...data.edges.map((e) => ({ source: e.src, target: e.dst, rel: e.rel }))];
     if (!data.nodes.length) return setKids(graphBox, h("div", { class: "muted" }, "Không có tri thức nào khớp."));
