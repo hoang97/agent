@@ -28,6 +28,9 @@ const ICONS = {
   chat: "M4 5h16v11H9l-5 4z",
   x: "M6 6l12 12M18 6L6 18",
   panel: "M4 4h16v16H4zM10 4v16M7 10l-2 2 2 2",
+  sun: "M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
+  moon: "M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z",
+  monitor: "M3 4h18v12H3zM8 20h8M12 16v4",
 };
 
 function icon(name) {

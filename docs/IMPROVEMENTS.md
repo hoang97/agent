@@ -614,3 +614,10 @@ Tham khảo web app của AWS DevOps Agent. Nguyên tắc: người dùng không
   admin, đặt lại mật khẩu (đăng xuất mọi phiên), vô hiệu hóa, bật lại. Mật khẩu sinh tự động hiện một lần kèm nút Chép. Vô hiệu hóa thay
   cho xóa để audit vẫn hiện tên. Không tự vô hiệu hóa hay tự bỏ quyền org admin của mình, không vô hiệu hóa org admin cuối cùng.
 - Nút nguy hiểm (gỡ, lưu trữ, vô hiệu hóa, đặt lại mật khẩu) phải bấm hai lần thay cho hộp confirm của trình duyệt.
+
+## Đợt 55 — 2026-11-30: chuyển giao diện sáng/tối
+
+- **Nút giao diện** ở cuối thanh bên, hiện cả ở dạng dải biểu tượng. Bấm để xoay vòng Theo hệ thống → Sáng → Tối. Lựa chọn lưu trong trình duyệt,
+  không gắn tài khoản, nên trang đăng nhập cũng theo. Các tab khác đổi theo ngay. `theme.js` nạp trong `<head>` và đặt `data-theme` trước
+  lần vẽ đầu, nên trang không nháy màu (CSP chặn script inline). Bảng màu tối chuyển từ `@media (prefers-color-scheme)` sang
+  `:root[data-theme="dark"]`. Có thêm `color-scheme`, nên thanh cuộn và ô nhập gốc cũng đổi màu theo.

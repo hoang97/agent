@@ -606,6 +606,21 @@ async function refreshConversations() {
   setKids(conversationList, ...(list.length ? [...groups].flatMap(([g, items]) => [h("div", { class: "group" }, g), ...items.map(conversationItem)]) : [h("div", { class: "small pad" }, "Chưa có hội thoại nào.")]));
 }
 
+const THEMES = [["system", "Theo hệ thống", "monitor"], ["light", "Sáng", "sun"], ["dark", "Tối", "moon"]];
+// Bấm xoay vòng hệ thống → sáng → tối; theme (theme.js) lưu lựa chọn và đặt data-theme.
+function themeButton() {
+  const btn = h("button", { type: "button", class: "nav-item" });
+  const paint = () => {
+    const [, label, ic] = THEMES.find(([k]) => k === theme.pref()) || THEMES[0];
+    const title = "Giao diện: " + label.toLowerCase();
+    btn.title = title; btn.setAttribute("aria-label", title + ". Bấm để đổi");
+    setKids(btn, icon(ic), h("span", { class: "nav-label" }, title));
+  };
+  btn.onclick = () => { const i = THEMES.findIndex(([k]) => k === theme.pref()); theme.set(THEMES[(i + 1) % THEMES.length][0]); paint(); };
+  paint();
+  return btn;
+}
+
 function buildShell() {
   shell.tenant = state.tenant.id;
   const tenants = h("select", { "aria-label": "Tenant", onchange: (e) => {
@@ -627,6 +642,7 @@ function buildShell() {
     h("nav", { class: "nav-group", "aria-label": "Mục chính" }, NAV_MAIN.map(navBtn)),
     h("div", { class: "side-convs wide-only" }, h("div", { class: "group" }, "Hội thoại"), conversationList),
     h("nav", { class: "nav-group admin", "aria-label": "Quản trị" }, h("div", { class: "group wide-only" }, "Quản trị"), NAV_ADMIN.map(navBtn)),
+    themeButton(),
     h("div", { class: "user wide-only" }, h("span", {}, state.me.username), h("button", { type: "button", class: "ghost small-btn", onclick: logout }, "Đăng xuất")));
   const model = { anthropic: "Claude", openai: "OpenAI" }[state.me.llm_provider] || "Heuristic";
   shell.chatMain = h("main", { class: "chat" });
