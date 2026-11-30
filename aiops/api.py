@@ -1026,6 +1026,18 @@ def knowledge_lint(t: Tenant = Depends(current_tenant), conn=Depends(get_conn)):
     return lint.latest(conn, t.tenant_id)
 
 
+@app.get("/api/knowledge/inbox")
+def knowledge_inbox(t: Tenant = Depends(current_tenant), conn=Depends(get_conn)):
+    """Việc chờ người duyệt cho tab Chờ duyệt và badge của nó. Mâu thuẫn tính lúc gọi, không lấy từ báo cáo lint (chạy mỗi ngày)."""
+    candidates = conn.execute("SELECT count(*) FROM knowledge_unit WHERE tenant_id=? AND status='candidate' AND scope NOT LIKE 'user:%'",
+                              (t.tenant_id,)).fetchone()[0]
+    if not t.is_admin:
+        return {"candidates": candidates, "contradictions": [], "merges": 0, "total": candidates}
+    contra = lint.contradictions(conn, t.tenant_id)
+    merges = conn.execute("SELECT count(*) FROM ku_merge_proposal WHERE tenant_id=? AND status='pending'", (t.tenant_id,)).fetchone()[0]
+    return {"candidates": candidates, "contradictions": contra, "merges": merges, "total": candidates + merges}  # bên mới của mâu thuẫn đã là ứng viên
+
+
 @app.post("/api/knowledge/lint")
 def knowledge_lint_run(t: Tenant = Depends(current_tenant)):
     t.require_admin()

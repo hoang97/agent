@@ -61,8 +61,10 @@ Tab con mới: `Chờ duyệt (n)` · `Kho` · `Đồ thị` · `Runbook` · `Ng
   Người không phải admin thấy tab này ở dạng chỉ đọc: không có ô chọn, nút duyệt hay phím tắt duyệt.
 - **Kho**: xem và tra KU mọi trạng thái (giai đoạn 4).
 - **Bảo trì**: thẻ lint (phần còn lại sau khi mâu thuẫn chuyển sang Chờ duyệt), nút tìm KU trùng, "Chạy học ngay".
-- Badge số trên tab Chờ duyệt: `backlog.candidates` + số mâu thuẫn + số đề xuất gộp. Cần một endpoint đếm nhẹ
-  `GET /api/knowledge/inbox-count` (hoặc dùng `/api/knowledge/lint` nếu đủ nhanh) để không tải cả danh sách khi chỉ vẽ thanh tab.
+- Badge số trên tab Chờ duyệt: số ứng viên + số đề xuất gộp (bên mới của mâu thuẫn đã là ứng viên nên không cộng lần nữa).
+  `GET /api/knowledge/inbox` đếm hai số đó và trả danh sách mâu thuẫn tính lúc gọi (báo cáo lint chỉ chạy mỗi ngày); người không phải
+  admin chỉ nhận số ứng viên.
+- "Lịch sử" của KU mở ngay dưới thẻ (làm sớm từ giai đoạn 4), bỏ khung `detail` đầu trang.
 - Giữ tương thích URL: `units` → `inbox` qua `OLD_TABS`, như đã làm với `compile`.
 
 ### 4. Danh sách KU gọn (B)
@@ -115,7 +117,7 @@ Tab con mới: `Chờ duyệt (n)` · `Kho` · `Đồ thị` · `Runbook` · `Ng
 | --- | --- | --- |
 | 1. Nhãn và thành phần dùng chung | xong | |
 | 2. Tự bổ sung KU dễ dàng | xong | |
-| 3. Tổ chức lại tab | chưa làm | |
+| 3. Tổ chức lại tab | xong | |
 | 4. Danh sách KU gọn | chưa làm | |
 | 5. Sửa KU, xử lý mâu thuẫn | chưa làm | |
 | 6. Đồ thị co theo khung | chưa làm | |

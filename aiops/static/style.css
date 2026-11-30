@@ -127,7 +127,7 @@ details[open] > summary .icon { transform: rotate(90deg); }
 .prose li { margin: 3px 0; }
 .prose hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 .prose blockquote { margin: 0 0 10px; padding-left: 12px; border-left: 3px solid var(--line); color: var(--muted); }
-.prose a { color: var(--accent); }
+a { color: var(--accent); }
 .prose code, .activity code, .approval code { background: var(--code); padding: 1px 5px; border-radius: 4px; font: 13px ui-monospace, Consolas, monospace; }
 .prose table { margin-bottom: 10px; }
 .code-block { border: 1px solid var(--line); border-radius: 10px; margin: 0 0 10px; overflow: hidden; }
@@ -290,6 +290,7 @@ input.narrow { width: 70px; }
 .subtabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 0 0 14px; flex-wrap: wrap; }
 .subtab { background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); padding: 8px 12px; cursor: pointer; }
 .subtab.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+.subtab .tab-count { padding: 0 7px; font-size: 11.5px; font-weight: 600; margin-left: 6px; }
 .kg-split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); gap: 12px; align-items: start; }
 @media (max-width: 900px) { .kg-split { grid-template-columns: 1fr; } }
 .kg-graph { padding: 8px; }

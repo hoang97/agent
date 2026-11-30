@@ -111,6 +111,7 @@ Nguồn khác: tài liệu tải lên và sự cố đã xử lý (`sources.py`,
 Người dùng tự thêm KU (form `kuForm`, `POST /api/ku`, hoặc từ câu trả lời trong chat): thành ứng viên, trừ ký ức cá nhân và khi admin chọn "chấp nhận luôn".
 Trong lúc gõ, `knowledge.similar` (cosine trên vector băm) báo KU gần giống để tránh thêm bản trùng.
 Bảo trì: `lint.py` (loại ứng viên quá hạn, gợi ý gộp thực thể), `dedup.py` (gộp KU trùng; nhóm có KU đang dùng chờ admin).
+Việc chờ người quyết (ứng viên, mâu thuẫn tính lúc gọi, đề xuất gộp) gom ở `GET /api/knowledge/inbox`, cho tab Chờ duyệt và badge số của nó.
 Công cụ học được: `learned.py`, mỗi bước vẫn qua gateway.
 
 ## 7. Sự cố

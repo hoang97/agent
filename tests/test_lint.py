@@ -77,3 +77,17 @@ def test_due_and_api(users):
     with db.session() as conn:
         assert not lint.due(conn, admin.tenant)
     assert alice.post("/api/knowledge/lint").status_code == 403
+
+
+def test_inbox_counts_live_and_hides_admin_work_from_members(users):
+    admin, alice = users["admin"], users["alice"]
+    with db.session() as conn:
+        old = _add(conn, admin.tenant, "đang dùng", status="active")
+        new = _add(conn, admin.tenant, "ngược lại")
+        _add(conn, admin.tenant, "ứng viên khác")
+        _add(conn, admin.tenant, "ký ức riêng", scope="user:someone")
+        knowledge.add_edge(conn, admin.tenant, new, old, "contradicts")
+    box = admin.get("/api/knowledge/inbox").json()
+    assert box["candidates"] == 2 and box["merges"] == 0 and box["total"] == 2  # bên mới của mâu thuẫn không đếm hai lần
+    assert [c["new_id"] for c in box["contradictions"]] == [new]
+    assert alice.get("/api/knowledge/inbox").json() == {"candidates": 2, "contradictions": [], "merges": 0, "total": 2}

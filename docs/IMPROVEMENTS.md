@@ -587,3 +587,7 @@ Tham khảo web app của AWS DevOps Agent. Nguyên tắc: người dùng không
   "Lưu vào tri thức" trong chat dùng chung một form. Mỗi loại KU có lời giải thích và ví dụ. Form có ô "Áp dụng khi" và chip thực thể với gợi ý
   từ thực thể đã có. Trong lúc gõ, form hiện tri thức gần giống và đánh dấu "có thể trùng". Admin chọn được "Chấp nhận luôn".
   Chế độ "Viết tự do, để AI tách" gửi đoạn ghi chú qua đường tài liệu rồi hiện các KU tách được ngay dưới form.
+- **Tab tri thức theo việc:** mục Tri thức giờ có `Chờ duyệt (n)` · `Kho` · `Đồ thị` · `Runbook` · `Nguồn` · `Bảo trì`. Chờ duyệt (mặc định)
+  gom mâu thuẫn, đề xuất gộp, kết quả tổng hợp và ứng viên, badge đếm ứng viên cộng đề xuất gộp; người không phải admin xem ở dạng chỉ đọc.
+  Kho xem KU mọi trạng thái. Bảo trì (chỉ admin) có "Chạy học ngay", kiểm tra kho và tìm KU trùng. "Lịch sử" mở ngay dưới thẻ KU thay vì
+  ở đầu trang. Link cũ `knowledge/units` chuyển sang Chờ duyệt.

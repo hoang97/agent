@@ -325,6 +325,7 @@ const NAV_ADMIN = [["episodes", "Nhật ký", "list"], ["metrics", "Đo lường
 const TABS = [...NAV_MAIN, ...NAV_ADMIN];
 // Link và localStorage cũ còn trỏ tới các mục đã gộp.
 const OLD_TABS = { connections: ["tools", "connections"], compile: ["knowledge", "compiled"], policy: ["settings", "policy"] };
+const OLD_SUBS = { "knowledge/units": "inbox" };
 const VIEWS = {};
 let conversationList = null;
 
@@ -354,7 +355,7 @@ function applyHash() {
   const page = TABS.some(([id]) => id === tab) ? tab : null;
   state.tab = page;
   state.conversationId = (page ? new URLSearchParams(query || "").get("c") : extra) || null;
-  state.sub = page && extra ? extra : null;
+  state.sub = page && extra ? OLD_SUBS[`${page}/${extra}`] || extra : null;
   state.sub2 = page && extra2 ? extra2 : null;
 }
 window.addEventListener("popstate", () => { if (!state.me) return; const had = !!state.tab; applyHash(); morph(render, had !== !!state.tab); });
@@ -1385,20 +1386,18 @@ function lintCard(report, reload, jobs) {
     const b = r.backlog;
     setKids(box, 
       h("div", { class: "row spread" }, h("b", {}, "Kiểm tra kho tri thức"), h("span", { class: "small muted" }, `lần gần nhất ${fmtTime(r.at)}`), runBtn()),
-      h("div", { class: "small" }, `${b.candidates} ứng viên chờ duyệt${b.oldest ? `, cũ nhất từ ${fmtTime(b.oldest)}` : ""}; khoảng ${b.new_per_day} KU mới mỗi ngày.` +
-        (r.linked ? ` Đã nối thêm ${r.linked} cặp KU cùng chủ đề.` : "")),
+      h("div", { class: "small" }, h("a", { href: "#", onclick: (e) => { e.preventDefault(); go("knowledge", undefined, "inbox"); } }, `${b.candidates} ứng viên chờ duyệt`),
+        `${b.oldest ? `, cũ nhất từ ${fmtTime(b.oldest)}` : ""}; khoảng ${b.new_per_day} KU mới mỗi ngày.` + (r.linked ? ` Đã nối thêm ${r.linked} cặp KU cùng chủ đề.` : "")),
       r.expired.length > 0 && h("details", {}, h("summary", { class: "small" }, `Đã loại ${r.expired.length} ứng viên quá ${r.stale_days} ngày chưa được duyệt hay xác nhận (hoàn tác được trong Lịch sử của từng KU)`),
         list(r.expired, (x) => h("li", {}, x.title))),
       r.entity_merges.length > 0 && h("details", { open: true }, h("summary", { class: "small" }, `${r.entity_merges.length} nhóm tên thực thể chỉ khác dấu nối hoặc số nhiều`),
         list(r.entity_merges, (m) => { const li = h("li", {}, `${m.sources.join(", ")} → `, h("b", {}, m.target), ` (${m.kus} KU) `); addKids(li, jobBtn(jobs[`entity-merge:${m.target}`], { label: "Gộp", busyLabel: "Đang gộp…", run: mergeEntity(m, li), onDone: renderShell })); return li; })),
-      r.contradictions.length > 0 && h("details", { open: true }, h("summary", { class: "small" }, `${r.contradictions.length} ứng viên mâu thuẫn với KU đang dùng (cần người chọn bên đúng)`),
-        list(r.contradictions, (x) => h("li", {}, `"${x.new_title}" ↔ "${x.old_title}"`))),
       r.unused.length > 0 && h("details", {}, h("summary", { class: "small" }, `${r.unused.length} KU đang dùng nhưng ${r.unused_days} ngày chưa được nạp vào lượt nào`),
         list(r.unused, (x) => h("li", {}, `${x.title} (${KIND_LABEL[x.kind] || x.kind}, lần cuối ${fmtTime(x.last_used)})`))),
       r.dedup && h("div", { class: "small" }, `Tìm KU trùng lúc ${fmtTime(r.dedup.at)}: xét ${r.dedup.clusters} cụm (bỏ qua ${r.dedup.skipped} cụm không đổi), ` +
         `tự gộp ${r.dedup.confirmed} ứng viên vào KU nói cùng điều, gộp ${r.dedup.merged || 0} ứng viên trùng thành bản mới (vẫn là ứng viên), đề xuất ${r.dedup.proposed} bản gộp` +
         (r.dedup.remaining ? `; còn ${r.dedup.remaining} cụm cho lần sau` : "") + (r.dedup.errors.length ? `; ${r.dedup.errors.length} cụm lỗi: ${r.dedup.errors[0]}` : "") + "."),
-      !r.expired.length && !r.entity_merges.length && !r.contradictions.length && !r.unused.length && h("div", { class: "small muted" }, "Không có gì cần xử lý."));
+      !r.expired.length && !r.entity_merges.length && !r.unused.length && h("div", { class: "small muted" }, "Không có gì cần xử lý."));
   }
   render(report);
   return box;
@@ -1407,11 +1406,6 @@ function lintCard(report, reload, jobs) {
 // Đề xuất gộp của dedup.py: gộp KU đang dùng đổi điều agent sẽ thấy nên cần admin; bản gốc hết hiệu lực, vẫn hoàn tác được.
 function mergeProposalsCard(reload, jobs) {
   const box = h("div");
-  const findDups = async () => {
-    const r = await api("POST", "/api/knowledge/dedup");
-    toast(r.started ? "Đang tìm KU trùng theo từng trang thực thể (gọi LLM, có thể mất vài phút)" : "Đang tìm rồi, chờ lượt hiện tại xong");
-    poll();
-  };
   const card = (p) => {
     const job = jobs[`merge-decide:${p.id}`];
     const decide = (approve) => async () => {
@@ -1429,38 +1423,89 @@ function mergeProposalsCard(reload, jobs) {
   };
   async function poll() {
     const r = await api("GET", "/api/knowledge/merge-proposals");
-    setKids(box, h("div", { class: "row spread" }, h("h3", {}, `Đề xuất gộp KU (${r.proposals.length})`),
-        jobBtn(r.running && { status: "running" }, { label: "Tìm KU trùng ngay", busyLabel: "Đang tìm KU trùng…", cls: "ghost", run: findDups,
-          title: "Xét từng trang thực thể; cụm không đổi từ lần trước được bỏ qua" })),
-      ...(r.proposals.length ? r.proposals.map(card) : [h("div", { class: "card muted small" }, "Không có đề xuất gộp. Vòng nền tìm mỗi ngày; ứng viên nói đúng điều một KU đã có được tự gộp, không cần duyệt.")]));
+    setKids(box, (r.proposals.length > 0 || r.running) && h("div", { class: "row spread" }, h("h3", {}, `Đề xuất gộp KU (${r.proposals.length})`),
+        r.running && busy("Đang tìm KU trùng…")), ...r.proposals.map(card));
     if (r.running) setTimeout(() => { if (document.contains(box)) poll().then(reload).catch(() => {}); }, 4000);
   }
   poll().catch((e) => toast(e.message, true));
   return box;
 }
 
-async function knowledgeUnitsView(main) {
-  const statusSel = persist(h("select", { "aria-label": "Trạng thái", onchange: () => load() }, [["candidate", "Ứng viên"], ["active", "Hiệu lực"], ["deprecated", "Hết hiệu lực"], ["rejected", "Bị loại"], ["", "Tất cả"]].map(([v, l]) => h("option", { value: v }, l))), "ku:status");
+// Thẻ một KU ở Chờ duyệt và Kho. "Lịch sử" mở ngay dưới thẻ; duyệt hay hoàn tác xong thì reload vẽ lại danh sách.
+function kuCard(k, { reload, onPick }) {
+  const hist = h("div");
+  const toggleHistory = guard(async () => {
+    if (hist.firstChild) return setKids(hist);
+    const ku = await api("GET", `/api/ku/${k.id}`);
+    const undo = (ev) => guard(async () => { await api("POST", `/api/ku/events/${ev.id}/rollback`); toast("Đã hoàn tác"); await reload(); });
+    setKids(hist, h("div", { class: "small" }, `Nguồn: ${trustText(ku.source_trust)} · phiên bản ${ku.version} · `, ...kuSources(ku.sources)),
+      h("table", {}, h("tbody", {}, ku.events.map((ev) => h("tr", {}, h("td", {}, fmtTime(ev.at)), h("td", {}, KU_OP_LABEL[ev.op] || ev.op), h("td", {}, ev.actor), h("td", {}, ev.reason || ""),
+        h("td", {}, isAdmin() && h("button", { class: "ghost", onclick: undo(ev) }, "Hoàn tác")))))));
+  });
+  const review = (approve) => guard(async () => { await api("POST", `/api/ku/${k.id}/review`, { approve }); toast(approve ? "Đã chấp nhận" : "Đã loại"); await reload(); });
+  const canReview = k.status === "candidate" && isAdmin();
+  return h("div", { class: "card" },
+    h("div", { class: "row spread" }, h("div", { class: "row" }, onPick && h("input", { type: "checkbox", class: "ku-pick", "aria-label": "Chọn " + k.title,
+      onchange: (e) => onPick(k.id, e.target.checked) }), h("h3", {}, k.title)),
+      h("div", {}, ...kuBadges(k), h("span", { class: "badge" }, k.domain))),
+    h("div", {}, k.content), k.applies_when && h("div", { class: "small" }, "Áp dụng: " + k.applies_when),
+    h("div", { class: "small" }, `✓${k.helpful_cnt} ✗${k.harmful_cnt} · tin cậy ${k.confidence} · ghi nhận ${fmtTime(k.recorded_at)}`),
+    h("div", { class: "row" }, canReview && h("button", { onclick: review(true) }, "Chấp nhận"), canReview && h("button", { class: "danger", onclick: review(false) }, "Loại"),
+      h("button", { class: "ghost", onclick: toggleHistory }, "Lịch sử")),
+    hist);
+}
+const addKuLink = (text = "Thêm tri thức") => h("a", { href: "#", onclick: (e) => { e.preventDefault(); openKuAdd && openKuAdd(); } }, text);
+
+// Badge số trên tab Chờ duyệt: ứng viên + đề xuất gộp. Tab Chờ duyệt dùng luôn kết quả để vẽ thẻ mâu thuẫn.
+let inboxBadge = null;
+async function refreshInbox() {
+  const r = await api("GET", "/api/knowledge/inbox");
+  if (inboxBadge) { inboxBadge.textContent = String(r.total); inboxBadge.classList.toggle("hidden", !r.total); }
+  return r;
+}
+
+// Mâu thuẫn chỉ hiện ở đây; chấp nhận ứng viên thì KU cũ hết hiệu lực qua cạnh contradicts, loại thì giữ KU cũ.
+function contradictionsCard(list) {
+  return list.length > 0 && h("div", { class: "card" }, h("b", {}, `${list.length} ứng viên mâu thuẫn với KU đang dùng`),
+    h("div", { class: "small muted" }, "Chấp nhận ứng viên (bên dưới) thì KU đang dùng hết hiệu lực; loại ứng viên thì giữ KU đang dùng."),
+    h("ul", { class: "small" }, list.map((x) => h("li", {}, h("b", {}, x.new_title), " (ứng viên) ↔ ", x.old_title, " (đang dùng)"))));
+}
+
+// Chờ duyệt: mâu thuẫn → đề xuất gộp → kết quả tổng hợp đang mở → ứng viên. Người không phải admin chỉ xem ứng viên.
+// Tìm KU trùng (dedup.py, gọi LLM) chạy nền; đề xuất gộp sinh ra nằm ở Chờ duyệt.
+function dedupCard() {
+  const box = h("div", { class: "card" });
+  const start = async () => {
+    const r = await api("POST", "/api/knowledge/dedup");
+    toast(r.started ? "Đang tìm KU trùng theo từng trang thực thể (gọi LLM, có thể mất vài phút)" : "Đang tìm rồi, chờ lượt hiện tại xong");
+    await poll();
+  };
+  async function poll() {
+    const r = await api("GET", "/api/knowledge/merge-proposals");
+    setKids(box, h("div", { class: "row spread" }, h("b", {}, "Tìm KU trùng"),
+        jobBtn(r.running && { status: "running" }, { label: "Tìm KU trùng ngay", busyLabel: "Đang tìm KU trùng…", cls: "ghost", run: start,
+          title: "Xét từng trang thực thể; cụm không đổi từ lần trước được bỏ qua" })),
+      h("div", { class: "small muted" }, "Vòng nền tìm mỗi ngày. Ứng viên nói đúng điều một KU đã có được tự gộp; nhóm có KU đang dùng thành đề xuất ở ",
+        h("a", { href: "#", onclick: (e) => { e.preventDefault(); go("knowledge", undefined, "inbox"); } }, `Chờ duyệt (${r.proposals.length})`), "."));
+    if (r.running) setTimeout(() => { if (document.contains(box)) poll().then(refreshInbox).catch(() => {}); }, 4000);
+  }
+  poll().catch((e) => toast(e.message, true));
+  return box;
+}
+
+async function knowledgeInboxView(main) {
+  const admin = isAdmin();
   const kindSel = persist(h("select", { "aria-label": "Loại", onchange: () => load() }, [["", "Mọi loại"], ...Object.entries(KIND_LABEL)].map(([v, l]) => h("option", { value: v }, l))), "ku:kind");
   const box = h("div");
-  const detail = h("div");
+  const contra = h("div");
   const consolidated = h("div");
   const selected = new Set();
   const countLabel = h("span", { class: "small" });
   const bulkBar = h("div", { class: "card row bulk-bar hidden" });
   let current = [];
-  const showKu = (id) => guard(async () => {
-    const ku = await api("GET", `/api/ku/${id}`);
-    setKids(detail, h("div", { class: "card" }, h("h3", {}, "Lịch sử: " + ku.title),
-      h("div", { class: "small" }, `Nguồn: ${trustText(ku.source_trust)} · phiên bản ${ku.version} · `, ...kuSources(ku.sources)),
-      h("table", {}, h("tbody", {}, ku.events.map((ev) => h("tr", {}, h("td", {}, fmtTime(ev.at)), h("td", {}, KU_OP_LABEL[ev.op] || ev.op), h("td", {}, ev.actor), h("td", {}, ev.reason || ""),
-        h("td", {}, isAdmin() && h("button", { class: "ghost", onclick: guard(async () => { await api("POST", `/api/ku/events/${ev.id}/rollback`); toast("Đã hoàn tác"); await load(); }) }, "Hoàn tác"))))))));
-  });
-  const review = (id, approve) => guard(async () => { await api("POST", `/api/ku/${id}/review`, { approve }); toast(approve ? "Đã chấp nhận" : "Đã loại"); await load(); });
   const batch = (ids, approve) => api("POST", "/api/ku/review-batch", { ids: [...ids], approve });
   const syncBulk = () => {
-    const reviewing = isAdmin() && statusSel.value === "candidate" && current.length > 0;
-    bulkBar.classList.toggle("hidden", !reviewing);
+    bulkBar.classList.toggle("hidden", !admin || current.length === 0);
     countLabel.textContent = selected.size ? `Đã chọn ${selected.size}/${current.length}` : `${current.length} ứng viên`;
     for (const b of bulkBar.querySelectorAll("button.needs-sel")) b.disabled = selected.size === 0;
   };
@@ -1567,30 +1612,52 @@ async function knowledgeUnitsView(main) {
   }
 
   async function load() {
+    const q = new URLSearchParams({ status: "candidate" });
+    if (kindSel.value) q.set("kind", kindSel.value);
+    const [list, inbox] = await Promise.all([api("GET", "/api/ku?" + q), refreshInbox()]);
+    current = list;
+    selected.clear();
+    selectAll.checked = false;
+    setKids(contra, contradictionsCard(inbox.contradictions));
+    const onPick = admin && ((id, on) => { on ? selected.add(id) : selected.delete(id); syncBulk(); });
+    setKids(box, ...(current.length ? current.map((k) => kuCard(k, { reload: load, onPick }))
+      : [h("div", { class: "card muted" }, "Không có ứng viên chờ duyệt. ", addKuLink(), " bạn biết để agent dùng ở các lượt sau.")]));
+    syncBulk();
+  }
+  const jobs = admin ? await jobsOf("knowledge") : {};
+  addKids(main, h("h2", {}, "Chờ duyệt"),
+    !admin && h("div", { class: "small muted" }, "Chỉ admin duyệt được. Đây là các ứng viên agent chưa dùng tới khi được chấp nhận."),
+    h("div", { class: "row" }, kindSel), contra, admin && mergeProposalsCard(load, jobs), consolidated, bulkBar, box);
+  await load();
+  if (admin) resume().catch((e) => toast(e.message, true));
+}
+
+// Kho: xem KU mọi trạng thái; ứng viên vẫn duyệt được tại thẻ, duyệt hàng loạt nằm ở Chờ duyệt.
+async function knowledgeStoreView(main) {
+  const statusSel = persist(h("select", { "aria-label": "Trạng thái", onchange: () => load() }, [["active", "Hiệu lực"], ["candidate", "Ứng viên"], ["deprecated", "Hết hiệu lực"], ["rejected", "Bị loại"], ["", "Tất cả"]].map(([v, l]) => h("option", { value: v }, l))), "ku:store-status");
+  const kindSel = persist(h("select", { "aria-label": "Loại", onchange: () => load() }, [["", "Mọi loại"], ...Object.entries(KIND_LABEL)].map(([v, l]) => h("option", { value: v }, l))), "ku:store-kind");
+  const box = h("div");
+  async function load() {
     const q = new URLSearchParams();
     if (statusSel.value) q.set("status", statusSel.value);
     if (kindSel.value) q.set("kind", kindSel.value);
-    current = await api("GET", "/api/ku" + (q.toString() ? "?" + q : ""));
-    selected.clear();
-    selectAll.checked = false;
-    const picking = isAdmin() && statusSel.value === "candidate";
-    setKids(box, ...(current.length ? current.map((k) => h("div", { class: "card" },
-      h("div", { class: "row spread" }, h("div", { class: "row" }, picking && h("input", { type: "checkbox", class: "ku-pick", "aria-label": "Chọn " + k.title,
-        onchange: (e) => { e.target.checked ? selected.add(k.id) : selected.delete(k.id); syncBulk(); } }), h("h3", {}, k.title)),
-        h("div", {}, ...kuBadges(k), h("span", { class: "badge" }, k.domain))),
-      h("div", {}, k.content), k.applies_when && h("div", { class: "small" }, "Áp dụng: " + k.applies_when),
-      h("div", { class: "small" }, `✓${k.helpful_cnt} ✗${k.harmful_cnt} · tin cậy ${k.confidence} · ghi nhận ${fmtTime(k.recorded_at)}`),
-      h("div", { class: "row" }, k.status === "candidate" && isAdmin() && h("button", { onclick: review(k.id, true) }, "Chấp nhận"), k.status === "candidate" && isAdmin() && h("button", { class: "danger", onclick: review(k.id, false) }, "Loại"), h("button", { class: "ghost", onclick: showKu(k.id) }, "Lịch sử")))) : [h("div", { class: "card muted" }, "Không có KU ở trạng thái này. ",
-      h("a", { href: "#", onclick: (e) => { e.preventDefault(); openKuAdd && openKuAdd(); } }, "Thêm tri thức"), " bạn biết để agent dùng ở các lượt sau.")]));
-    syncBulk();
+    const list = await api("GET", "/api/ku" + (q.toString() ? "?" + q : ""));
+    setKids(box, ...(list.length ? list.map((k) => kuCard(k, { reload: load }))
+      : [h("div", { class: "card muted" }, "Không có KU ở trạng thái này. ", addKuLink(), " bạn biết để agent dùng ở các lượt sau.")]));
+    if (statusSel.value === "candidate") refreshInbox().catch(() => {});
   }
-  const learn = async () => { const r = await api("POST", "/api/learning/run"); toast(`Đã học ${r.processed} episode, thăng hạng ${r.promoted}, chờ duyệt ${r.needs_review}`); await load(); };
-  const jobs = isAdmin() ? await jobsOf("knowledge") : {};
-  addKids(main, h("h2", {}, "Tri thức (L1)"), h("div", { class: "row" }, statusSel, kindSel, isAdmin() && jobBtn(jobs.learning, { label: "Chạy học ngay", busyLabel: "Đang học…", cls: "", run: learn, onDone: renderShell })),
-    isAdmin() && lintCard(await api("GET", "/api/knowledge/lint"), load, jobs), isAdmin() && mergeProposalsCard(load, jobs), detail, bulkBar, consolidated, box);
+  addKids(main, h("h2", {}, "Kho tri thức"), h("div", { class: "row" }, statusSel, kindSel), box);
   await load();
-  resume().catch((e) => toast(e.message, true));
-};
+}
+
+// Bảo trì (chỉ admin): chạy học, kiểm tra kho, tìm KU trùng. Việc cần người quyết sinh ra từ đây nằm ở Chờ duyệt.
+async function knowledgeMaintenanceView(main) {
+  const learn = async () => { const r = await api("POST", "/api/learning/run"); toast(`Đã học ${r.processed} episode, thăng hạng ${r.promoted}, chờ duyệt ${r.needs_review}`); await refreshInbox(); };
+  const [jobs, report] = await Promise.all([jobsOf("knowledge"), api("GET", "/api/knowledge/lint")]);
+  addKids(main, h("h2", {}, "Bảo trì kho tri thức"),
+    h("div", { class: "row" }, jobBtn(jobs.learning, { label: "Chạy học ngay", busyLabel: "Đang học…", cls: "", run: learn, onDone: renderShell })),
+    lintCard(report, refreshInbox, jobs), dedupCard());
+}
 
 VIEWS.approvals = async (main) => {
   const list = await api("GET", "/api/approvals");
@@ -2488,8 +2555,11 @@ VIEWS.knowledge = (main) => {
   };
   const btn = h("button", { type: "button", class: "ghost small-btn", "aria-expanded": "false", title: "Thêm tri thức (phím n)", onclick: () => (panel.firstChild ? close() : open()) }, "+ Thêm tri thức");
   openKuAdd = open;
-  return subTabs(main, [["graph", "Đồ thị (L3)", knowledgeGraphView], ["units", "Tri thức (L1)", knowledgeUnitsView],
-    ["compiled", "Runbook (L2)", compiledView], ["sources", "Nguồn", knowledgeSourcesView]], { aside: btn, top: panel });
+  inboxBadge = h("span", { class: "pill warn tab-count hidden", "aria-label": "việc chờ duyệt" });
+  if (state.sub && state.sub !== "inbox") refreshInbox().catch(() => {});  // tab Chờ duyệt tự gọi khi tải
+  return subTabs(main, [["inbox", ["Chờ duyệt", inboxBadge], knowledgeInboxView], ["store", "Kho", knowledgeStoreView], ["graph", "Đồ thị", knowledgeGraphView],
+    ["compiled", "Runbook", compiledView], ["sources", "Nguồn", knowledgeSourcesView], isAdmin() && ["maintenance", "Bảo trì", knowledgeMaintenanceView]].filter(Boolean),
+    { aside: btn, top: panel });
 };
 
 const PURPOSE = { agent: "Agent trả lời", subagent: "Agent con", route: "Router", check_plan: "Kiểm tra độc lập", reflect: "Reflector", curate: "Curator", extract: "Đọc tài liệu", consolidate: "Tổng hợp KU", dedup: "Tìm KU trùng", judge: "Chấm kết quả", other: "Khác" };
