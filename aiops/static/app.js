@@ -2455,6 +2455,10 @@ function graphCanvas({ nodes, links, W, H, sim, onKu, onEntity, selected, highli
     svg("radialGradient", { id: `${gid}-h${i}` },
       svg("stop", { offset: "0%", "stop-color": "#fff", "stop-opacity": "0.45" }), svg("stop", { offset: "25%", "stop-color": c, "stop-opacity": "0.18" }),
       svg("stop", { offset: "100%", "stop-color": c, "stop-opacity": "0" })),
+    // Quầng riêng cho nền sáng (xám): tâm trắng đậm hơn nền mới thấy phát sáng, lớp sắc đậm hơn quầng tối.
+    svg("radialGradient", { id: `${gid}-w${i}` },
+      svg("stop", { offset: "0%", "stop-color": "#fff", "stop-opacity": "0.95" }), svg("stop", { offset: "22%", "stop-color": "#fff", "stop-opacity": "0.6" }),
+      svg("stop", { offset: "45%", "stop-color": c, "stop-opacity": "0.28" }), svg("stop", { offset: "100%", "stop-color": c, "stop-opacity": "0" })),
     svg("radialGradient", { id: `${gid}-k${i}` },
       svg("stop", { offset: "0%", "stop-color": "#fff" }), svg("stop", { offset: "25%", "stop-color": "#fff", "stop-opacity": "0.8" }),
       svg("stop", { offset: "60%", "stop-color": c, "stop-opacity": "0.35" }), svg("stop", { offset: "100%", "stop-color": c, "stop-opacity": "0" }))]),
@@ -2475,6 +2479,7 @@ function graphCanvas({ nodes, links, W, H, sim, onKu, onEntity, selected, highli
       n.hue = planetHue(n);
       // Quầng nền 0,7 để sao bạc (dưới 5 KU) vẫn nổi hơn hành tinh; sao lớn bão hòa ở 1.
       const glow = svg("circle", { class: "kg-glow", fill: `url(#${gid}-h${n.gi})`, "fill-opacity": String(Math.min(1, 0.7 + n.deg / 30)) });
+      const glowLight = svg("circle", { class: "kg-glow kg-glow-light", fill: `url(#${gid}-w${n.gi})`, "fill-opacity": String(Math.min(1, 0.7 + n.deg / 30)) });
       const dot = svg("circle", { class: "kg-dot kg-planet", fill: `url(#${gid}-t${n.gi})` });
       const orbit = n.entity.startsWith("tool:") && svg("circle", { class: "kg-orbit", stroke: n.hue });
       // Tia sao: bốn tia ngắn, mờ, chỉ gợi độ sáng; độ sáng chính nằm ở quầng. Nhịp lấp lánh lệch nhau theo tên.
@@ -2483,8 +2488,8 @@ function graphCanvas({ nodes, links, W, H, sim, onKu, onEntity, selected, highli
       spike.style.animationDuration = `${3 + (seed % 30) / 10}s`; spike.style.animationDelay = `-${(seed % 50) / 10}s`;
       g.style.setProperty("--hue", n.hue);
       if (n.hue === PLANET_SILVER) g.classList.add("silver");
-      addKids(g, glow, spike, orbit, dot, svg("title", {}, `${n.entity} · ${n.deg} tri thức`));
-      glows.set(n.id, glow); dots.set(n.id, dot); if (orbit) orbits.set(n.id, orbit); spikes.set(n.id, spike);
+      addKids(g, glow, glowLight, spike, orbit, dot, svg("title", {}, `${n.entity} · ${n.deg} tri thức`));
+      glows.set(n.id, [glow, glowLight]); dots.set(n.id, dot); if (orbit) orbits.set(n.id, orbit); spikes.set(n.id, spike);
     } else {
       const dot = svg("circle", { class: `kg-dot kg-ku ${KIND_CLASS[n.ku.kind] || ""}${n.ku.status !== "active" ? " cand" : ""}` });
       if (n.ku.status === "active" && KIND_CLASS[n.ku.kind]) dot.style.fill = `url(#${gid}-p${KIND_CLASS[n.ku.kind]})`;  // style thắng fill của class .sN
@@ -2518,7 +2523,7 @@ function graphCanvas({ nodes, links, W, H, sim, onKu, onEntity, selected, highli
       nodeEls.get(n.id).setAttribute("transform", `translate(${sx(n.x)},${sy(n.y)})`);
       dots.get(n.id).setAttribute("r", r * (n.entity ? 0.5 : 0.75));
       if (n.entity) {
-        glows.get(n.id).setAttribute("r", r * (3.2 + Math.min(2.4, n.deg / 8)));
+        for (const c of glows.get(n.id)) c.setAttribute("r", r * (3.2 + Math.min(2.4, n.deg / 8)));
         orbits.get(n.id)?.setAttribute("r", r * 1.7);
         spikes.get(n.id).firstChild.setAttribute("transform", `scale(${r * (1.6 + Math.min(0.8, n.deg / 20))})`);
       }

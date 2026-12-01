@@ -322,7 +322,8 @@ input.narrow { width: 70px; }
 @container (max-width: 560px) { .kg-detail { position: relative; width: auto; max-height: none; box-shadow: none; } .kg-detail.empty { display: block; } }
 .kg-list-head h3 { margin: 0; }
 .kg-graph { padding: 8px; }
-.kg-canvas { position: relative; border-radius: 8px; background: var(--side); overflow: hidden; }
+.kg-canvas { --kg-bg: var(--side); position: relative; border-radius: 8px; background: var(--kg-bg); overflow: hidden; }
+:root:not([data-theme="dark"]) .kg-canvas { --kg-bg: #dde2e9; }  /* nền sáng hơi tối để quầng sao nổi lên */
 .kg-svg { width: 100%; height: auto; display: block; touch-action: none; cursor: grab; user-select: none; }
 .kg-svg.panning { cursor: grabbing; } .kg-svg.dragging-node { cursor: move; }
 .kg-tools { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: column; gap: 4px; }
@@ -340,8 +341,10 @@ input.narrow { width: 70px; }
 .kg-ent.hover .kg-glow { transform: scale(1.35); }
 .kg-stars circle { fill: #fff; }
 :root:not([data-theme="dark"]) .kg-stars { display: none; }
-:root:not([data-theme="dark"]) .kg-glow { opacity: .7; }
-.kg-ku.cand { fill: var(--side); stroke-width: 1.6; }
+.kg-glow-light { display: none; }
+:root:not([data-theme="dark"]) .kg-glow-light { display: inline; }
+:root:not([data-theme="dark"]) .kg-glow:not(.kg-glow-light) { display: none; }
+.kg-ku.cand { fill: var(--kg-bg); stroke-width: 1.6; }
 .kg-spark { pointer-events: none; animation: kg-twinkle 4s ease-in-out infinite; }
 .kg-ent.hover .kg-spark { animation: none; opacity: 1; }
 @keyframes kg-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .65; } }
@@ -355,7 +358,7 @@ input.narrow { width: 70px; }
 :root:not([data-theme="dark"]) .kg-ku:not(.cand) { stroke: rgb(255 255 255 / .6); }
 .kg-ku.cand.s1 { stroke: var(--series-1); } .kg-ku.cand.s2 { stroke: var(--series-2); } .kg-ku.cand.s3 { stroke: var(--series-3); }
 .kg-ku.cand.s4 { stroke: var(--series-4); } .kg-ku.cand.s5 { stroke: var(--series-5); }
-.kg-label { display: none; fill: var(--muted); font-size: 11px; paint-order: stroke; stroke: var(--side); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; transition: opacity .15s; }
+.kg-label { display: none; fill: var(--muted); font-size: 11px; paint-order: stroke; stroke: var(--kg-bg); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; transition: opacity .15s; }
 .kg-label.on { display: inline; }  /* placeLabels() bật cho tên có chỗ, opacity theo mức phóng */
 .kg-ent-label { fill: var(--text); font-size: 11.5px; font-weight: 600; }
 .kg-svg.focus .kg-node:not(.near), .kg-svg.focus .kg-ent:not(.near) { opacity: .15; }
