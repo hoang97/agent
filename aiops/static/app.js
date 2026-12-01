@@ -607,8 +607,8 @@ async function refreshConversations() {
 }
 
 // Icon là giao diện bấm vào sẽ chuyển sang.
-function themeButton() {
-  const btn = h("button", { type: "button", class: "icon-btn theme-btn" });
+function themeButton(cls = "icon-btn theme-btn") {
+  const btn = h("button", { type: "button", class: cls });
   const paint = () => {
     const toDark = theme.current() === "light";
     const title = toDark ? "Chuyển sang giao diện tối" : "Chuyển sang giao diện sáng";
@@ -643,6 +643,7 @@ function buildShell() {
     h("nav", { class: "nav-group", "aria-label": "Mục chính" }, NAV_MAIN.map(navBtn)),
     h("div", { class: "side-convs wide-only" }, h("div", { class: "group" }, "Hội thoại"), conversationList),
     h("nav", { class: "nav-group admin", "aria-label": "Quản trị" }, h("div", { class: "group wide-only" }, "Quản trị"), NAV_ADMIN.map(navBtn)),
+    themeButton("nav-item rail-only"),
     h("div", { class: "user wide-only" }, h("span", {}, state.me.username), h("span", { class: "spacer" }), themeButton(),
       h("button", { type: "button", class: "ghost small-btn", onclick: logout }, "Đăng xuất")));
   const model = { anthropic: "Claude", openai: "OpenAI" }[state.me.llm_provider] || "Heuristic";

@@ -644,5 +644,6 @@ Tham khảo web app của AWS DevOps Agent. Nguyên tắc: người dùng không
 
 - **Nút giao diện chỉ còn Sáng và Tối:** icon là giao diện sẽ chuyển sang (mặt trăng khi đang sáng, mặt trời khi đang tối). Chưa bấm lần nào
   thì theo giao diện hệ thống, kể cả khi hệ thống đổi lúc đang mở. Bấm rồi thì lựa chọn lưu trong trình duyệt.
+  Khi thanh bên thu thành dải biểu tượng, nút nằm ở cuối dải, dưới nhóm Quản trị.
 - **Phiên đăng nhập giữ 7 ngày không hoạt động** (trước 12 giờ), vẫn tối đa 30 ngày kể từ lúc đăng nhập. Mở lại trình duyệt hôm sau không
   phải đăng nhập lại.
