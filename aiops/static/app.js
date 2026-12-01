@@ -2430,8 +2430,8 @@ function similarEntities(name, all) {
 // và hiện dần khi phóng to. Zoom ngữ nghĩa: vị trí giãn theo k, nút to chậm hơn (căn bậc hai của mức phóng so với lúc vừa khung), chữ giữ cỡ
 // trên màn hình; tên chỉ hiện khi không đè tên khác. Rê chuột làm nổi nút cùng các cạnh và nút nối liền; kéo một nút thì mô phỏng chạy lại
 // để các nút nối với nó đi theo.
-// Kiểu "hành tinh và vệ tinh": thực thể là quả cầu sáng có quầng, thực thể từ 5 KU mang một sắc lạnh riêng (cố định theo tên, tránh trùng màu
-// loại KU), thực thể nhỏ màu bạc; quầng to và đậm theo số KU. KU là vệ tinh: chấm nhỏ màu loại.
+// Kiểu "ngôi sao và hành tinh": thực thể là sao (lõi trắng nhỏ, quầng to và sáng theo số KU, tia ngắn lấp lánh); thực thể từ 5 KU mang một
+// sắc lạnh riêng (cố định theo tên, tránh trùng màu loại KU), thực thể nhỏ màu bạc. KU là hành tinh: chấm nhỏ tô khối theo màu loại.
 const PLANET_HUES = ["#8b7cf6", "#4cc9c0", "#67c7e8", "#a78bfa", "#9aa8ff", "#c084fc"];
 const PLANET_SILVER = "#c8d0da";
 // Bốn tia mảnh như sợi tóc trong hộp đơn vị: cạnh thẳng về sát tâm (đường cong bậc hai phình ~0,27 ở giữa cánh, trông như hình thoi).
@@ -2455,10 +2455,11 @@ function graphCanvas({ nodes, links, W, H, sim, onKu, onEntity, selected, highli
     svg("radialGradient", { id: `${gid}-h${i}` },
       svg("stop", { offset: "0%", "stop-color": "#fff", "stop-opacity": "0.45" }), svg("stop", { offset: "25%", "stop-color": c, "stop-opacity": "0.18" }),
       svg("stop", { offset: "100%", "stop-color": c, "stop-opacity": "0" })),
-    // Quầng riêng cho nền sáng (xám): tâm trắng đậm hơn nền mới thấy phát sáng, lớp sắc đậm hơn quầng tối.
+    // Quầng riêng cho nền chạng vạng: trắng chỉ sát lõi rồi tắt nhanh (trắng loang rộng trông như sương), mép là ánh sắc nhẹ.
     svg("radialGradient", { id: `${gid}-w${i}` },
-      svg("stop", { offset: "0%", "stop-color": "#fff", "stop-opacity": "0.95" }), svg("stop", { offset: "22%", "stop-color": "#fff", "stop-opacity": "0.6" }),
-      svg("stop", { offset: "45%", "stop-color": c, "stop-opacity": "0.28" }), svg("stop", { offset: "100%", "stop-color": c, "stop-opacity": "0" })),
+      svg("stop", { offset: "0%", "stop-color": "#fff" }), svg("stop", { offset: "9%", "stop-color": "#fff", "stop-opacity": "0.85" }),
+      svg("stop", { offset: "24%", "stop-color": c, "stop-opacity": "0.32" }), svg("stop", { offset: "55%", "stop-color": c, "stop-opacity": "0.08" }),
+      svg("stop", { offset: "100%", "stop-color": c, "stop-opacity": "0" })),
     svg("radialGradient", { id: `${gid}-k${i}` },
       svg("stop", { offset: "0%", "stop-color": "#fff" }), svg("stop", { offset: "25%", "stop-color": "#fff", "stop-opacity": "0.8" }),
       svg("stop", { offset: "60%", "stop-color": c, "stop-opacity": "0.35" }), svg("stop", { offset: "100%", "stop-color": c, "stop-opacity": "0" }))]),
@@ -2473,10 +2474,9 @@ function graphCanvas({ nodes, links, W, H, sim, onKu, onEntity, selected, highli
   const nodeEls = new Map(), dots = new Map(), glows = new Map(), orbits = new Map(), spikes = new Map(), texts = new Map();
   for (const n of nodes) {
     const g = svg("g", { class: n.entity ? "kg-ent" : "kg-node", tabindex: 0, role: "button", "aria-label": n.entity ? "Thực thể " + n.entity : n.ku.title });
-    n.gi = n.entity ? hues.indexOf(planetHue(n)) : -1;
     n.label = n.entity ? (n.entity.length > 28 ? n.entity.slice(0, 27) + "…" : n.entity) : (n.ku.title.length > 32 ? n.ku.title.slice(0, 31) + "…" : n.ku.title);
     if (n.entity) {
-      n.hue = planetHue(n);
+      n.hue = planetHue(n); n.gi = hues.indexOf(n.hue);
       // Quầng nền 0,7 để sao bạc (dưới 5 KU) vẫn nổi hơn hành tinh; sao lớn bão hòa ở 1.
       const glow = svg("circle", { class: "kg-glow", fill: `url(#${gid}-h${n.gi})`, "fill-opacity": String(Math.min(1, 0.7 + n.deg / 30)) });
       const glowLight = svg("circle", { class: "kg-glow kg-glow-light", fill: `url(#${gid}-w${n.gi})`, "fill-opacity": String(Math.min(1, 0.7 + n.deg / 30)) });
@@ -2487,7 +2487,6 @@ function graphCanvas({ nodes, links, W, H, sim, onKu, onEntity, selected, highli
       const spike = svg("g", { class: "kg-spark" }, svg("path", { d: SPARK, fill: `url(#${gid}-k${n.gi})`, "fill-opacity": "0.6" }));
       spike.style.animationDuration = `${3 + (seed % 30) / 10}s`; spike.style.animationDelay = `-${(seed % 50) / 10}s`;
       g.style.setProperty("--hue", n.hue);
-      if (n.hue === PLANET_SILVER) g.classList.add("silver");
       addKids(g, glow, glowLight, spike, orbit, dot, svg("title", {}, `${n.entity} · ${n.deg} tri thức`));
       glows.set(n.id, [glow, glowLight]); dots.set(n.id, dot); if (orbit) orbits.set(n.id, orbit); spikes.set(n.id, spike);
     } else {

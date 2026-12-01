@@ -635,3 +635,7 @@ Tham khảo web app của AWS DevOps Agent. Nguyên tắc: người dùng không
   sao đứng yên, và hiệu ứng tắt khi bật giảm chuyển động. KU là hành tinh: nhỏ hơn và nhạt hơn trước, tô khối theo màu loại; ứng viên vẫn
   là vòng rỗng. Ở giao diện sáng, lõi và tia tô đặc theo sắc. Màu gradient của KU đặt qua `element.style`, vì CSP chặn thuộc tính `style`
   viết bằng `setAttribute` (nếu đặt kiểu đó, KU thành chấm đen).
+- **Đồ thị tri thức ở giao diện sáng kiểu trời chạng vạng:** nền khung chuyển sắc xanh nhạt → lavender → hồng nhạt, đủ tối để quầng trắng
+  còn phát sáng (nền xám hay trắng làm quầng mất). Lõi sao là chấm trắng đặc. Quầng riêng cho nền sáng chỉ trắng sát lõi rồi tắt nhanh. Tia
+  dài hơn ở giao diện tối, có viền ánh sắc mảnh nên đuôi lấp lánh vẫn thấy được; nền sao hiện mờ. Đã thử và bỏ: tô đặc sao theo sắc (trông
+  phẳng), nền xám #dde2e9 (quầng chìm).
