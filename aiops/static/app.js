@@ -359,7 +359,7 @@ function applyHash() {
   state.sub2 = page && extra2 ? extra2 : null;
 }
 window.addEventListener("popstate", () => { if (!state.me) return; const had = !!state.tab; applyHash(); morph(render, had !== !!state.tab); });
-window.addEventListener("keydown", (e) => { if (e.key === "Escape" && shell.layout?.classList.contains("side-open")) morph(closeSidebar); });
+window.addEventListener("keydown", (e) => { if (e.key === "Escape" && shell.layout?.classList.contains("side-open")) morph(closeSidebar, true, "side-shut"); });
 
 // Đổi bố cục (mở/đóng màn, thu chat, thanh bên) qua View Transitions để các khung trượt tới chỗ mới thay vì nhảy.
 // Bỏ qua khi trình duyệt không hỗ trợ, người dùng tắt chuyển động, hay màn hình ≤760px (thanh bên đã có transition riêng).
@@ -461,7 +461,8 @@ function splitter() {
 
 function closeSidebar() { shell.layout?.classList.remove("side-open"); }
 // Có màn đang mở hoặc màn hình hẹp: thanh bên mở đè lên, không đẩy khung. Chỉ có chat: thu gọn hay mở rộng tại chỗ, nhớ lựa chọn.
-function toggleSidebar() { morph(toggleSidebarNow); }
+function toggleSidebar() { morph(toggleSidebarNow, true, sidebarWide() ? "side-shut" : "side-open"); }
+function sidebarWide() { return shell.layout.classList.contains(state.tab || matchMedia("(max-width: 760px)").matches ? "side-open" : "wide"); }
 function toggleSidebarNow() {
   const l = shell.layout;
   if (state.tab || matchMedia("(max-width: 760px)").matches) { l.classList.toggle("side-open"); return; }
@@ -660,7 +661,7 @@ function buildShell() {
       shell.pageTitle, h("span", { class: "spacer" }), iconButton("x", "Đóng, chỉ giữ chat", closePage)),
     shell.pageMain);
   shell.sidebar = sidebar;
-  shell.layout = h("div", { class: "layout" }, h("div", { class: "scrim", onclick: () => morph(closeSidebar) }), sidebar, chatPane, splitter(), workPane);
+  shell.layout = h("div", { class: "layout" }, h("div", { class: "scrim", onclick: () => morph(closeSidebar, true, "side-shut") }), sidebar, chatPane, splitter(), workPane);
   const savedW = store.get("chatWidth", null);
   if (savedW) shell.layout.style.setProperty("--chat-w", savedW + "px");
   setKids(root, shell.layout);

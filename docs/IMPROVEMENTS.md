@@ -647,3 +647,6 @@ Tham khảo web app của AWS DevOps Agent. Nguyên tắc: người dùng không
   Khi thanh bên thu thành dải biểu tượng, nút nằm ở cuối dải, dưới nhóm Quản trị.
 - **Phiên đăng nhập giữ 7 ngày không hoạt động** (trước 12 giờ), vẫn tối đa 30 ngày kể từ lúc đăng nhập. Mở lại trình duyệt hôm sau không
   phải đăng nhập lại.
+- **Thu gọn/mở rộng thanh bên trượt ngang như tấm màn:** trước đây hai ảnh chụp bản rộng và dải biểu tượng hòa vào nhau nên trông như
+  mờ chuyển. Giờ khi thu, bản rộng bị cắt dần từ mép phải rồi dải biểu tượng hiện lên ở cuối. Khi mở, bản rộng lộ dần theo khung.
+  Đóng thanh bên mở đè (Esc, bấm nền mờ) cũng dùng hiệu ứng này.

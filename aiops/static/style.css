@@ -673,6 +673,12 @@ details[open]::details-content { block-size: auto; }
 }
 
 /* Đổi hội thoại từ một màn (morph kind "conv"): hội thoại cũ lùi sang trái, hội thoại mới trượt vào từ phía khung làm việc, rồi cột chat chớp viền. */
+/* Thanh bên không hòa hai ảnh chụp mà như tấm màn kéo ngang: khung đổi rộng cắt bớt hoặc lộ dần ảnh bản rộng.
+   Thu: giữ ảnh cũ tới gần hết rồi dải biểu tượng mới hiện đè lên. Mở: ảnh mới hiện ngay, mép phải lộ theo khung. */
+html[data-vt="side-shut"]::view-transition-old(side) { animation: none; opacity: 1; }
+html[data-vt="side-shut"]::view-transition-new(side) { animation: vt-fade-in .08s .18s both; }
+html[data-vt="side-open"]::view-transition-old(side) { animation: none; opacity: 0; }
+html[data-vt="side-open"]::view-transition-new(side) { animation: none; opacity: 1; }
 html[data-vt="conv"]::view-transition-old(chat) { animation: vt-conv-out .22s ease-in both; }
 html[data-vt="conv"]::view-transition-new(chat) { animation: vt-conv-in .38s var(--ease) both; }
 @keyframes vt-conv-out { to { opacity: 0; transform: translateX(-40px); } }
