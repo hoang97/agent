@@ -2482,6 +2482,7 @@ function graphCanvas({ nodes, links, W, H, sim, onKu, onEntity, selected, highli
       const spike = svg("g", { class: "kg-spark" }, svg("path", { d: SPARK, fill: `url(#${gid}-k${n.gi})`, "fill-opacity": "0.6" }));
       spike.style.animationDuration = `${3 + (seed % 30) / 10}s`; spike.style.animationDelay = `-${(seed % 50) / 10}s`;
       g.style.setProperty("--hue", n.hue);
+      if (n.hue === PLANET_SILVER) g.classList.add("silver");
       addKids(g, glow, spike, orbit, dot, svg("title", {}, `${n.entity} · ${n.deg} tri thức`));
       glows.set(n.id, glow); dots.set(n.id, dot); if (orbit) orbits.set(n.id, orbit); spikes.set(n.id, spike);
     } else {
