@@ -101,7 +101,8 @@ Tab con bản đầu: `Chờ duyệt (n)` · `Kho` · `Đồ thị` · `Runbook`
 ### 6. Đồ thị co theo khung (D)
 
 - `ResizeObserver` trên `.kg-canvas`: W lấy theo độ rộng khung, H = clamp(0.65·W, 320, 640); chạy lại `fit()`, không chạy lại layout lực.
-- Đã làm thêm: kiểu graph view của Obsidian với thực thể là "hành tinh" (quả cầu `radialGradient` có quầng, sắc theo tên) và KU là "vệ tinh" (chấm phẳng, cạnh mảnh, tên dưới nút hiện dần theo zoom, rê chuột làm nổi phần nối liền,
+- Đã làm thêm: kiểu graph view của Obsidian với thực thể là "ngôi sao" (lõi trắng nhỏ, quầng theo số KU, bốn tia ngắn lấp lánh, sắc theo tên) và KU là
+  "hành tinh" (chấm nhỏ tô khối theo loại; trước đó là quả cầu và vệ tinh phẳng, trông như bóng đèn), cạnh mảnh, tên dưới nút hiện dần theo zoom, rê chuột làm nổi phần nối liền,
   mô phỏng lực sống khi kéo nút — `forceSim`); lăn chuột trên đồ thị là zoom quanh con trỏ, không cuộn trang; zoom ngữ nghĩa (vị trí theo k, nút
   theo √(k/k₀), chữ cố định) và đặt tên tham lam không đè nhau. Đã thử và bỏ: nút và chữ cỡ cố định (chữ to, chồng nhau), nút vuông/tròn
   có viền và chữ phóng cùng zoom (thô khi phóng); chi tiết nằm cạnh đồ thị khi khung ≥ 1080px, nổi trên góc phải đồ thị khi

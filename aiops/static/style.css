@@ -338,12 +338,20 @@ input.narrow { width: 70px; }
 .kg-glow { pointer-events: none; transition: transform .2s ease, opacity .2s; }
 .kg-orbit { fill: none; stroke-width: 1; stroke-dasharray: 2 3; stroke-opacity: .7; pointer-events: none; }
 .kg-ent.hover .kg-glow { transform: scale(1.35); }
-.kg-ent.sel .kg-planet { stroke: var(--text); stroke-width: 1.5; }
-.kg-svg.zoomed .kg-ku:not(.cand) { stroke: rgb(255 255 255 / .35); stroke-width: .8; }  /* vệt sáng mép vệ tinh khi phóng to */
 .kg-stars circle { fill: #fff; }
 :root:not([data-theme="dark"]) .kg-stars { display: none; }
 :root:not([data-theme="dark"]) .kg-glow { opacity: .7; }
 .kg-ku.cand { fill: var(--side); stroke-width: 1.6; }
+.kg-spark { pointer-events: none; animation: kg-twinkle 4s ease-in-out infinite; }
+.kg-ent.hover .kg-spark { animation: none; opacity: 1; }
+@keyframes kg-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .65; } }
+@media (prefers-reduced-motion: reduce) { .kg-spark { animation: none; } }
+.kg-ku:not(.cand) { stroke: rgb(0 0 0 / .25); stroke-width: .5; fill-opacity: .8; }  /* viền tối tách hành tinh khỏi quầng sao */
+/* Nền sáng không làm sao phát sáng được: lõi và tia tô đặc theo sắc, không lấp lánh. */
+:root:not([data-theme="dark"]) .kg-planet { fill: var(--hue); }
+:root:not([data-theme="dark"]) .kg-spark path { fill: var(--hue); fill-opacity: .7; }
+:root:not([data-theme="dark"]) .kg-spark { animation: none; }
+:root:not([data-theme="dark"]) .kg-ku:not(.cand) { stroke: rgb(255 255 255 / .6); }
 .kg-ku.cand.s1 { stroke: var(--series-1); } .kg-ku.cand.s2 { stroke: var(--series-2); } .kg-ku.cand.s3 { stroke: var(--series-3); }
 .kg-ku.cand.s4 { stroke: var(--series-4); } .kg-ku.cand.s5 { stroke: var(--series-5); }
 .kg-label { display: none; fill: var(--muted); font-size: 11px; paint-order: stroke; stroke: var(--side); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; transition: opacity .15s; }
@@ -356,7 +364,7 @@ input.narrow { width: 70px; }
 .kg-svg.focus .kg-link.near { stroke: var(--focus-hue, var(--accent)); stroke-opacity: .9; stroke-width: 1.3; }
 .kg-svg.focus .kg-link.near.contradicts { stroke: var(--bad); }
 .kg-node.hover .kg-dot, .kg-node.sel .kg-dot, .kg-node:focus-visible .kg-dot { stroke: var(--text); stroke-width: 1.5; }
-.ent-sw { background: radial-gradient(circle at 35% 32%, #fff, #8b7cf6 55%); box-shadow: 0 0 6px 1px #8b7cf6aa; border-radius: 50%; }
+.ent-sw { background: radial-gradient(circle, #fff 0 18%, #8b7cf6aa 40%, transparent 72%); border-radius: 50%; }
 .sw-badge { color: #fff; }
 
 .rbac { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; }

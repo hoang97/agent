@@ -2434,6 +2434,8 @@ function similarEntities(name, all) {
 // loại KU), thực thể nhỏ màu bạc; quầng to và đậm theo số KU. KU là vệ tinh: chấm nhỏ màu loại.
 const PLANET_HUES = ["#8b7cf6", "#4cc9c0", "#67c7e8", "#a78bfa", "#9aa8ff", "#c084fc"];
 const PLANET_SILVER = "#c8d0da";
+// Bốn tia mảnh như sợi tóc trong hộp đơn vị: cạnh thẳng về sát tâm (đường cong bậc hai phình ~0,27 ở giữa cánh, trông như hình thoi).
+const SPARK = "M0-1L.025-.025 1 0 .025 .025 0 1-.025 .025-1 0-.025-.025Z";
 const planetHue = (n) => (n.deg >= 5 ? PLANET_HUES[[...n.entity].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % PLANET_HUES.length] : PLANET_SILVER);
 let graphSeq = 0;
 
@@ -2443,27 +2445,48 @@ function graphCanvas({ nodes, links, W, H, sim, onKu, onEntity, selected, highli
   for (const l of links) { adj.get(l.source)?.add(l.target); adj.get(l.target)?.add(l.source); }
   let view = { k: 1, x: 0, y: 0 };
   const linkEls = links.map((l) => { const a = pos.get(l.source), b = pos.get(l.target); return a && b ? { l, el: svg("line", { class: "kg-link " + l.rel }) } : null; }).filter(Boolean);
-  // Mỗi sắc một cặp gradient dùng chung: quả cầu (tâm sáng lệch trên trái) và quầng (mờ dần ra ngoài). id riêng cho từng canvas.
+  // Gradient dùng chung theo sắc thực thể, id riêng cho từng canvas: lõi sao là điểm trắng không mép (tắt dần về 0), quầng sáng gắt sát tâm
+  // rồi loang rộng, tia trắng ở gốc ngả sắc ở mũi.
   const gid = `kg${++graphSeq}`, hues = [...new Set(nodes.filter((n) => n.entity).map(planetHue))];
   const defs = svg("defs", {}, ...hues.flatMap((c, i) => [
-    svg("radialGradient", { id: `${gid}-s${i}`, cx: "35%", cy: "32%", r: "75%" },
-      svg("stop", { offset: "0%", "stop-color": "#fff", "stop-opacity": "0.95" }), svg("stop", { offset: "45%", "stop-color": c }), svg("stop", { offset: "100%", "stop-color": c, "stop-opacity": "0.75" })),
-    svg("radialGradient", { id: `${gid}-g${i}` },
-      svg("stop", { offset: "0%", "stop-color": c, "stop-opacity": "0.55" }), svg("stop", { offset: "40%", "stop-color": c, "stop-opacity": "0.18" }), svg("stop", { offset: "100%", "stop-color": c, "stop-opacity": "0" }))]));
-  const nodeEls = new Map(), dots = new Map(), glows = new Map(), orbits = new Map(), texts = new Map();
+    svg("radialGradient", { id: `${gid}-t${i}` },
+      svg("stop", { offset: "0%", "stop-color": "#fff" }), svg("stop", { offset: "35%", "stop-color": "#fff", "stop-opacity": "0.9" }),
+      svg("stop", { offset: "70%", "stop-color": c, "stop-opacity": "0.35" }), svg("stop", { offset: "100%", "stop-color": c, "stop-opacity": "0" })),
+    svg("radialGradient", { id: `${gid}-h${i}` },
+      svg("stop", { offset: "0%", "stop-color": "#fff", "stop-opacity": "0.45" }), svg("stop", { offset: "25%", "stop-color": c, "stop-opacity": "0.18" }),
+      svg("stop", { offset: "100%", "stop-color": c, "stop-opacity": "0" })),
+    svg("radialGradient", { id: `${gid}-k${i}` },
+      svg("stop", { offset: "0%", "stop-color": "#fff" }), svg("stop", { offset: "25%", "stop-color": "#fff", "stop-opacity": "0.8" }),
+      svg("stop", { offset: "60%", "stop-color": c, "stop-opacity": "0.35" }), svg("stop", { offset: "100%", "stop-color": c, "stop-opacity": "0" }))]),
+    // Hành tinh (KU): mặt sáng trên trái, tối dần về mép. stop-color qua element.style vì thuộc tính không nhận var() và
+    // CSP chặn thuộc tính style viết bằng setAttribute.
+    ...Object.values(KIND_CLASS).map((s, i) => {
+      const stop = (offset, color) => { const e = svg("stop", { offset }); e.style.stopColor = color; return e; };
+      const c = `var(--series-${i + 1})`;
+      return svg("radialGradient", { id: `${gid}-p${s}`, cx: "35%", cy: "30%", r: "78%" },
+        stop("0%", `color-mix(in srgb, ${c} 45%, #fff)`), stop("55%", c), stop("100%", `color-mix(in srgb, ${c} 55%, #000)`));
+    }));
+  const nodeEls = new Map(), dots = new Map(), glows = new Map(), orbits = new Map(), spikes = new Map(), texts = new Map();
   for (const n of nodes) {
     const g = svg("g", { class: n.entity ? "kg-ent" : "kg-node", tabindex: 0, role: "button", "aria-label": n.entity ? "Thực thể " + n.entity : n.ku.title });
+    n.gi = n.entity ? hues.indexOf(planetHue(n)) : -1;
     n.label = n.entity ? (n.entity.length > 28 ? n.entity.slice(0, 27) + "…" : n.entity) : (n.ku.title.length > 32 ? n.ku.title.slice(0, 31) + "…" : n.ku.title);
     if (n.entity) {
       n.hue = planetHue(n);
-      const i = hues.indexOf(n.hue);
-      const glow = svg("circle", { class: "kg-glow", fill: `url(#${gid}-g${i})`, "fill-opacity": String(Math.min(1, 0.45 + n.deg / 30)) });
-      const dot = svg("circle", { class: "kg-dot kg-planet", fill: `url(#${gid}-s${i})` });
+      // Quầng nền 0,7 để sao bạc (dưới 5 KU) vẫn nổi hơn hành tinh; sao lớn bão hòa ở 1.
+      const glow = svg("circle", { class: "kg-glow", fill: `url(#${gid}-h${n.gi})`, "fill-opacity": String(Math.min(1, 0.7 + n.deg / 30)) });
+      const dot = svg("circle", { class: "kg-dot kg-planet", fill: `url(#${gid}-t${n.gi})` });
       const orbit = n.entity.startsWith("tool:") && svg("circle", { class: "kg-orbit", stroke: n.hue });
-      addKids(g, glow, orbit, dot, svg("title", {}, `${n.entity} · ${n.deg} tri thức`));
-      glows.set(n.id, glow); dots.set(n.id, dot); if (orbit) orbits.set(n.id, orbit);
+      // Tia sao: bốn tia ngắn, mờ, chỉ gợi độ sáng; độ sáng chính nằm ở quầng. Nhịp lấp lánh lệch nhau theo tên.
+      const seed = [...n.entity].reduce((s, ch) => (s * 33 + ch.charCodeAt(0)) >>> 0, 5);
+      const spike = svg("g", { class: "kg-spark" }, svg("path", { d: SPARK, fill: `url(#${gid}-k${n.gi})`, "fill-opacity": "0.6" }));
+      spike.style.animationDuration = `${3 + (seed % 30) / 10}s`; spike.style.animationDelay = `-${(seed % 50) / 10}s`;
+      g.style.setProperty("--hue", n.hue);
+      addKids(g, glow, spike, orbit, dot, svg("title", {}, `${n.entity} · ${n.deg} tri thức`));
+      glows.set(n.id, glow); dots.set(n.id, dot); if (orbit) orbits.set(n.id, orbit); spikes.set(n.id, spike);
     } else {
       const dot = svg("circle", { class: `kg-dot kg-ku ${KIND_CLASS[n.ku.kind] || ""}${n.ku.status !== "active" ? " cand" : ""}` });
+      if (n.ku.status === "active" && KIND_CLASS[n.ku.kind]) dot.style.fill = `url(#${gid}-p${KIND_CLASS[n.ku.kind]})`;  // style thắng fill của class .sN
       addKids(g, dot, svg("title", {}, n.ku.title));
       dots.set(n.id, dot);
     }
@@ -2492,10 +2515,11 @@ function graphCanvas({ nodes, links, W, H, sim, onKu, onEntity, selected, highli
     for (const n of nodes) {
       const r = rOf(n);
       nodeEls.get(n.id).setAttribute("transform", `translate(${sx(n.x)},${sy(n.y)})`);
-      dots.get(n.id).setAttribute("r", r);
+      dots.get(n.id).setAttribute("r", r * (n.entity ? 0.5 : 0.75));
       if (n.entity) {
-        glows.get(n.id).setAttribute("r", r * (2.2 + Math.min(1.2, n.deg / 20)));
+        glows.get(n.id).setAttribute("r", r * (3.2 + Math.min(2.4, n.deg / 8)));
         orbits.get(n.id)?.setAttribute("r", r * 1.7);
+        spikes.get(n.id).firstChild.setAttribute("transform", `scale(${r * (1.6 + Math.min(0.8, n.deg / 20))})`);
       }
     }
     el.classList.toggle("zoomed", view.k / baseK >= 1.8);
@@ -2725,7 +2749,7 @@ async function knowledgeGraphView(main) {
     if (!data.nodes.length) return setKids(graphBox, h("div", { class: "muted" }, "Không có tri thức nào khớp."));
     const sim = forceLayout(nodes, links, W, H);
     setKids(graphBox, h("div", { class: "chart-legend" }, Object.entries(KIND_LABEL).map(([k, l]) => h("span", {}, h("span", { class: `sw ${KIND_CLASS[k]}` }), l)),
-      h("span", {}, h("span", { class: "sw ent-sw" }), "thực thể (quả cầu sáng, quầng theo số tri thức)"), h("span", { class: "small muted" }, "nét đứt: gộp từ · nét màu: cùng chủ đề · đỏ: mâu thuẫn · vòng rỗng: ứng viên · rê chuột để thấy phần nối liền · kéo nút để sắp lại")),
+      h("span", {}, h("span", { class: "sw ent-sw" }), "thực thể (ngôi sao, quầng theo số tri thức) · tri thức là hành tinh"), h("span", { class: "small muted" }, "nét đứt: gộp từ · nét màu: cùng chủ đề · đỏ: mâu thuẫn · vòng rỗng: ứng viên · rê chuột để thấy phần nối liền · kéo nút để sắp lại")),
       canvas = graphCanvas({ nodes, links, W, H, sim, onKu: pickKu, onEntity: pickEntity,
         selected: entity ? "e:" + entity : null, highlight: entity ? "e:" + entity : null }));
   }

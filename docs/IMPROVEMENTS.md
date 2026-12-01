@@ -630,3 +630,8 @@ Tham khảo web app của AWS DevOps Agent. Nguyên tắc: người dùng không
   Service nối workload qua EndpointSlice, HTTPRoute nối Service. Thực thể ứng dụng phụ thuộc vào phần đang vẽ hiện với vai trò `impact`.
 - **Khoanh vùng ảnh hưởng** (thẻ Mức độ) đi tới workload, route và service ứng dụng. Ví dụ một worker devtest: 40 pod, 35 workload, 19 route, 3 service.
 - Cảnh báo có nhãn `deployment`/`statefulset`/`daemonset` gắn được vào workload. Bước điều tra `describe deploy …` nối được vào 5 Whys.
+- **Đồ thị tri thức kiểu ngôi sao và hành tinh** (thay kiểu hành tinh và vệ tinh). Thực thể là sao: lõi trắng nhỏ không có mép, quầng loang
+  to và sáng theo số KU. Quầng nền đủ đậm để sao bạc (dưới 5 KU) vẫn nổi hơn KU. Bốn tia ngắn, mảnh, lấp lánh lệch nhịp nhau; rê chuột thì
+  sao đứng yên, và hiệu ứng tắt khi bật giảm chuyển động. KU là hành tinh: nhỏ hơn và nhạt hơn trước, tô khối theo màu loại; ứng viên vẫn
+  là vòng rỗng. Ở giao diện sáng, lõi và tia tô đặc theo sắc. Màu gradient của KU đặt qua `element.style`, vì CSP chặn thuộc tính `style`
+  viết bằng `setAttribute` (nếu đặt kiểu đó, KU thành chấm đen).
