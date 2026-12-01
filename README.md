@@ -3,7 +3,7 @@
 Agent tự tích lũy tri thức, có gateway phân quyền công cụ và giao diện web. Thiết kế gốc nằm ở
 `Kiến trúc tích lũy tri thức tự động cho AI Agent.md`; thiết kế hệ thống hiện tại ở `docs/ARCHITECTURE.md`;
 phạm vi MVP và các điểm khác thiết kế ở `docs/PLAN.md`;
-lịch sử cải tiến ở `docs/IMPROVEMENTS.md`.
+lịch sử cải tiến ở `docs/IMPROVEMENTS.md`; hướng dẫn sử dụng cho một đội mới (kèm ảnh) ở `docs/USER-GUIDE.md`.
 
 Agent dùng công cụ thật (Kubernetes, OpenStack, Grafana, Prometheus, Alertmanager, Elasticsearch/Kibana, Web, HTTP API, PostgreSQL, MySQL). Admin hoặc user tạo **kết nối** từ template
 bằng tham số của riêng mình ở trang **Kết nối công cụ**; chi tiết ở `docs/TOOLS.md`.

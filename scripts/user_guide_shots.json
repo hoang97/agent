@@ -1,0 +1,143 @@
+{
+ "base": "http://127.0.0.1:8001",
+ "password": "demo-password-123",
+ "shots": [
+  {
+   "user": null,
+   "file": "01-dang-nhap.png",
+   "clip": {
+    "x": 420,
+    "y": 60,
+    "width": 600,
+    "height": 380
+   }
+  },
+  {
+   "user": "admin",
+   "tenant": "team-platform",
+   "path": "settings/tenants",
+   "file": "02-tenant.png"
+  },
+  {
+   "user": "admin",
+   "tenant": "team-platform",
+   "path": "account/users",
+   "file": "03-tai-khoan.png"
+  },
+  {
+   "user": "admin",
+   "tenant": "team-platform",
+   "path": "settings/llm",
+   "file": "04-llm.png"
+  },
+  {
+   "user": "paas-lead",
+   "path": "settings/members?c={conv}",
+   "conv": "cảnh báo",
+   "file": "05-thanh-vien.png"
+  },
+  {
+   "user": "paas-lead",
+   "path": "tools/connections?c={conv}",
+   "conv": "cảnh báo",
+   "file": "06-ket-noi.png",
+   "js": "document.querySelector('.page-main, main')?.scrollBy?.(0,0); [...document.querySelectorAll('h2,h3')].find(e=>/Dùng chung/.test(e.textContent))?.scrollIntoView({block:'start'})"
+  },
+  {
+   "user": "paas-lead",
+   "path": "tools/connections?c={conv}",
+   "conv": "cảnh báo",
+   "file": "07-tao-ket-noi.png"
+  },
+  {
+   "user": "paas-lead",
+   "path": "tools/catalog?c={conv}",
+   "conv": "cảnh báo",
+   "file": "08-danh-muc.png"
+  },
+  {
+   "user": "paas-lead",
+   "path": "settings/policy?c={conv}",
+   "conv": "cảnh báo",
+   "file": "09-chinh-sach.png"
+  },
+  {
+   "user": "paas-lead",
+   "path": "settings/alerts?c={conv}",
+   "conv": "cảnh báo",
+   "file": "10-canh-bao.png"
+  },
+  {
+   "user": "paas-lead",
+   "path": "knowledge/sources?c={conv}",
+   "conv": "cảnh báo",
+   "file": "11-nguon.png"
+  },
+  {
+   "user": "paas-dev",
+   "path": "chat/{conv}",
+   "conv": "pod",
+   "file": "12-chat.png"
+  },
+  {
+   "user": "paas-dev",
+   "path": "chat/{conv}",
+   "conv": "scale",
+   "file": "13-chat-cho-duyet.png"
+  },
+  {
+   "user": "paas-oncall",
+   "path": "approvals",
+   "file": "14-duyet-lenh.png"
+  },
+  {
+   "user": "paas-lead",
+   "path": "incidents?c={conv}",
+   "conv": "cảnh báo",
+   "file": "15-su-co.png"
+  },
+  {
+   "user": "paas-lead",
+   "path": "incidents/{inc}/timeline?c={conv}",
+   "inc": "checkout|HighCPU",
+   "file": "16-su-co-chi-tiet.png",
+   "wait": 2500,
+   "conv": "cảnh báo"
+  },
+  {
+   "user": "paas-lead",
+   "path": "incidents/{inc}/cause?c={conv}",
+   "inc": "checkout|HighCPU",
+   "conv": "cảnh báo",
+   "file": "16b-nguyen-nhan.png",
+   "wait": 2500
+  },
+  {
+   "user": "paas-lead",
+   "path": "incidents/{inc}/act?c={conv}",
+   "inc": "checkout|HighCPU",
+   "conv": "cảnh báo",
+   "file": "16c-xu-ly.png",
+   "wait": 2500
+  },
+  {
+   "user": "paas-lead",
+   "path": "knowledge/ku?c={conv}",
+   "conv": "cảnh báo",
+   "file": "17-tri-thuc.png"
+  },
+  {
+   "user": "paas-lead",
+   "path": "knowledge/graph?c={conv}",
+   "conv": "cảnh báo",
+   "file": "18-do-thi.png",
+   "wait": 3500
+  },
+  {
+   "user": "paas-lead",
+   "path": "knowledge/compiled?c={conv}",
+   "conv": "cảnh báo",
+   "file": "19-runbook.png"
+  }
+ ]
+}

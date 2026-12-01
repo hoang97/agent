@@ -650,3 +650,7 @@ Tham khảo web app của AWS DevOps Agent. Nguyên tắc: người dùng không
 - **Thu gọn/mở rộng thanh bên co giãn ngang thành cột:** bề rộng thật của thanh bên chuyển động từ bản đủ nhãn về dải biểu tượng
   (và ngược lại), khung chat giãn theo từng khung hình. Trước đây dùng View Transitions hòa hoặc cắt ảnh chụp nên trông như co về góc
   trên bên trái. Khi thu, nhãn và danh sách hội thoại mờ đi trong lúc cột hẹp lại. Esc và bấm nền mờ cũng dùng hiệu ứng này.
+- **Hướng dẫn sử dụng cho đội mới (`docs/USER-GUIDE.md`):** đi từ lúc org admin mở tenant, tenant admin dựng thành viên, kết nối,
+  chính sách, cảnh báo, tri thức, tới chat, duyệt lệnh, sự cố hằng ngày, và nêu rõ phần nào riêng từng tenant, phần nào dùng chung
+  toàn tổ chức. Ảnh chụp từ `scripts/demo_server.py`: aiops chạy trên hạ tầng giả của `tests/fakes.py` với tenant mẫu team-paas, LLM
+  heuristic kèm câu trả lời viết sẵn, không có dữ liệu thật. `scripts/user_guide_shots.mjs` chụp lại toàn bộ bằng Chrome headless.
