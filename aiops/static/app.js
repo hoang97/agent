@@ -359,7 +359,7 @@ function applyHash() {
   state.sub2 = page && extra2 ? extra2 : null;
 }
 window.addEventListener("popstate", () => { if (!state.me) return; const had = !!state.tab; applyHash(); morph(render, had !== !!state.tab); });
-window.addEventListener("keydown", (e) => { if (e.key === "Escape" && shell.layout?.classList.contains("side-open")) morph(closeSidebar, true, "side-shut"); });
+window.addEventListener("keydown", (e) => { if (e.key === "Escape" && shell.layout?.classList.contains("side-open")) shutSidebar(); });
 
 // Đổi bố cục (mở/đóng màn, thu chat, thanh bên) qua View Transitions để các khung trượt tới chỗ mới thay vì nhảy.
 // Bỏ qua khi trình duyệt không hỗ trợ, người dùng tắt chuyển động, hay màn hình ≤760px (thanh bên đã có transition riêng).
@@ -459,10 +459,28 @@ function splitter() {
   return el;
 }
 
-function closeSidebar() { shell.layout?.classList.remove("side-open"); }
 // Có màn đang mở hoặc màn hình hẹp: thanh bên mở đè lên, không đẩy khung. Chỉ có chat: thu gọn hay mở rộng tại chỗ, nhớ lựa chọn.
-function toggleSidebar() { morph(toggleSidebarNow, true, sidebarWide() ? "side-shut" : "side-open"); }
-function sidebarWide() { return shell.layout.classList.contains(state.tab || matchMedia("(max-width: 760px)").matches ? "side-open" : "wide"); }
+// Thu/mở bằng chuyển động bề rộng thật (không qua View Transitions) để thanh bên co thành cột tại chỗ, khung bên cạnh giãn theo.
+// Thu: .side-shrink ép bề rộng về dải biểu tượng trong lúc nhãn còn hiện (bị cắt), xong mới bỏ .wide/.side-open. Mở: thêm lớp là chạy.
+const SIDE_MS = 260;
+function sideAnimated() { return !matchMedia("(prefers-reduced-motion: reduce), (max-width: 760px)").matches; }
+function sideAnim(l, done) {
+  l.classList.add("side-anim");
+  setTimeout(() => { done?.(); requestAnimationFrame(() => l.classList.remove("side-anim")); }, SIDE_MS);
+}
+function toggleSidebar() {
+  const l = shell.layout;
+  if (l.classList.contains("side-anim")) return;
+  if (l.classList.contains(state.tab || matchMedia("(max-width: 760px)").matches ? "side-open" : "wide")) { shutSidebar(); return; }
+  if (sideAnimated()) sideAnim(l);
+  toggleSidebarNow();
+}
+function shutSidebar() {
+  const l = shell.layout;
+  if (!sideAnimated()) { toggleSidebarNow(); return; }
+  l.classList.add("side-shrink");
+  sideAnim(l, () => { l.classList.remove("side-shrink"); toggleSidebarNow(); });
+}
 function toggleSidebarNow() {
   const l = shell.layout;
   if (state.tab || matchMedia("(max-width: 760px)").matches) { l.classList.toggle("side-open"); return; }
@@ -661,7 +679,7 @@ function buildShell() {
       shell.pageTitle, h("span", { class: "spacer" }), iconButton("x", "Đóng, chỉ giữ chat", closePage)),
     shell.pageMain);
   shell.sidebar = sidebar;
-  shell.layout = h("div", { class: "layout" }, h("div", { class: "scrim", onclick: () => morph(closeSidebar, true, "side-shut") }), sidebar, chatPane, splitter(), workPane);
+  shell.layout = h("div", { class: "layout" }, h("div", { class: "scrim", onclick: () => shutSidebar() }), sidebar, chatPane, splitter(), workPane);
   const savedW = store.get("chatWidth", null);
   if (savedW) shell.layout.style.setProperty("--chat-w", savedW + "px");
   setKids(root, shell.layout);
