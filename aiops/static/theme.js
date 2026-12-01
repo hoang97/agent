@@ -3,9 +3,11 @@
 const theme = {
   KEY: "aiops:theme",
   dark: matchMedia("(prefers-color-scheme: dark)"),
-  pref() { try { return localStorage.getItem(this.KEY) || "system"; } catch { return "system"; } },
-  apply() { const p = this.pref(); document.documentElement.dataset.theme = p === "system" ? (this.dark.matches ? "dark" : "light") : p; },
-  set(p) { try { if (p === "system") localStorage.removeItem(this.KEY); else localStorage.setItem(this.KEY, p); } catch {} this.apply(); },
+  // Chưa bấm lần nào thì không có khoá và theo hệ thống, kể cả khi hệ thống đổi lúc đang mở.
+  saved() { try { return localStorage.getItem(this.KEY); } catch { return null; } },
+  current() { const p = this.saved(); return p === "light" || p === "dark" ? p : (this.dark.matches ? "dark" : "light"); },
+  apply() { document.documentElement.dataset.theme = this.current(); },
+  set(p) { try { localStorage.setItem(this.KEY, p); } catch {} this.apply(); },
 };
 theme.apply();
 theme.dark.addEventListener("change", () => theme.apply());

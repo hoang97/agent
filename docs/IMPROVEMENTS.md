@@ -639,3 +639,10 @@ Tham khảo web app của AWS DevOps Agent. Nguyên tắc: người dùng không
   còn phát sáng (nền xám hay trắng làm quầng mất). Lõi sao là chấm trắng đặc. Quầng riêng cho nền sáng chỉ trắng sát lõi rồi tắt nhanh. Tia
   dài hơn ở giao diện tối, có viền ánh sắc mảnh nên đuôi lấp lánh vẫn thấy được; nền sao hiện mờ. Đã thử và bỏ: tô đặc sao theo sắc (trông
   phẳng), nền xám #dde2e9 (quầng chìm).
+
+## Đợt 57 — 2026-12-01: nút sáng/tối hai trạng thái, phiên giữ lâu hơn
+
+- **Nút giao diện chỉ còn Sáng và Tối:** icon là giao diện sẽ chuyển sang (mặt trăng khi đang sáng, mặt trời khi đang tối). Chưa bấm lần nào
+  thì theo giao diện hệ thống, kể cả khi hệ thống đổi lúc đang mở. Bấm rồi thì lựa chọn lưu trong trình duyệt.
+- **Phiên đăng nhập giữ 7 ngày không hoạt động** (trước 12 giờ), vẫn tối đa 30 ngày kể từ lúc đăng nhập. Mở lại trình duyệt hôm sau không
+  phải đăng nhập lại.

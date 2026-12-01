@@ -606,17 +606,18 @@ async function refreshConversations() {
   setKids(conversationList, ...(list.length ? [...groups].flatMap(([g, items]) => [h("div", { class: "group" }, g), ...items.map(conversationItem)]) : [h("div", { class: "small pad" }, "Chưa có hội thoại nào.")]));
 }
 
-const THEMES = [["system", "Theo hệ thống", "monitor"], ["light", "Sáng", "sun"], ["dark", "Tối", "moon"]];
-// Bấm xoay vòng hệ thống → sáng → tối; theme (theme.js) lưu lựa chọn và đặt data-theme.
+// Icon là giao diện bấm vào sẽ chuyển sang.
 function themeButton() {
   const btn = h("button", { type: "button", class: "icon-btn theme-btn" });
   const paint = () => {
-    const [, label, ic] = THEMES.find(([k]) => k === theme.pref()) || THEMES[0];
-    const title = "Giao diện: " + label.toLowerCase();
-    btn.title = title; btn.setAttribute("aria-label", title + ". Bấm để đổi");
-    setKids(btn, icon(ic));
+    const toDark = theme.current() === "light";
+    const title = toDark ? "Chuyển sang giao diện tối" : "Chuyển sang giao diện sáng";
+    btn.title = title; btn.setAttribute("aria-label", title);
+    setKids(btn, icon(toDark ? "moon" : "sun"));
   };
-  btn.onclick = () => { const i = THEMES.findIndex(([k]) => k === theme.pref()); theme.set(THEMES[(i + 1) % THEMES.length][0]); paint(); };
+  btn.onclick = () => { theme.set(theme.current() === "light" ? "dark" : "light"); paint(); };
+  theme.dark.addEventListener("change", paint);
+  addEventListener("storage", (e) => { if (e.key === theme.KEY) paint(); });
   paint();
   return btn;
 }

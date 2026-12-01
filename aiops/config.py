@@ -25,7 +25,7 @@ class Settings:
         self.scheduler_enabled = env("AIOPS_SCHEDULER", "1") == "1"
         self.scheduler_interval = int(env("AIOPS_SCHEDULER_INTERVAL", "60"))
         self.learn_batch_n = int(env("AIOPS_LEARN_N", "5"))
-        self.session_hours = 12  # phiên hết hạn sau ngần này giờ không hoạt động; đang dùng thì tự gia hạn
+        self.session_hours = 7 * 24  # phiên hết hạn sau ngần này giờ không hoạt động; đang dùng thì tự gia hạn
         self.session_max_days = 30  # tuổi tối đa của một phiên kể cả khi vẫn hoạt động
         self.approval_ttl_minutes = 30
         self.grant_ttl_minutes = 60
